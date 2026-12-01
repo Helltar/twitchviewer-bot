@@ -1,4 +1,4 @@
-FROM gradle:9.9.2-jdk21-alpine AS builder
+FROM gradle:9.9.2-jdk25-alpine AS builder
 
 WORKDIR /app
 
@@ -11,7 +11,7 @@ COPY src ./src
 RUN --mount=type=cache,target=/home/gradle/.gradle \
     gradle --no-daemon shadowJar
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 
 WORKDIR /app
 
