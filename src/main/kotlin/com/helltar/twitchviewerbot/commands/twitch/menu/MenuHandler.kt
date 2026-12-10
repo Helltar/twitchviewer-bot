@@ -17,9 +17,13 @@ import com.helltar.twitchviewerbot.database.dao.userChannelsDao
 import com.helltar.twitchviewerbot.database.dao.usersDao
 import com.helltar.twitchviewerbot.text.toTwitchHtmlLink
 import io.github.oshai.kotlinlogging.KotlinLogging
+import org.telegram.telegrambots.meta.api.methods.ActionType
 import org.telegram.telegrambots.meta.api.methods.ParseMode
+import org.telegram.telegrambots.meta.api.methods.send.SendChatAction
 import org.telegram.telegrambots.meta.api.objects.Update
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup
+import org.telegram.telegrambots.meta.exceptions.TelegramApiException
+import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException
 
 class MenuHandler(private val dependencies: BotDependencies) : CommandBundle<For> {
 
@@ -192,13 +196,31 @@ class MenuHandler(private val dependencies: BotDependencies) : CommandBundle<For
     }
 
     private suspend fun privateChatOpen(ctx: CallbackQueryContext, ownerId: Long): Boolean {
-        if (ctx.callbackQuery().message.chat.isUserChat) {
-            usersDao.setPrivateChatOpen(ownerId, true)
-            return true
-        }
+        val open =
+            ctx.callbackQuery().message.chat.isUserChat
+                    || usersDao.isPrivateChatOpen(ownerId)
+                    || canReachPrivateChat(ctx, ownerId)
 
-        return usersDao.isPrivateChatOpen(ownerId)
+        if (open)
+            usersDao.setPrivateChatOpen(ownerId, true)
+
+        return open
     }
+
+    // the flag only learns of a private chat from what happens after it was added, so a user who wrote to the
+    // bot in private before has it off. a chat action is the one way to ask telegram without sending a
+    // message: it fails with 403 when the user never started the bot or blocked it, and otherwise shows
+    // "typing" for a few seconds to someone who happens to have that chat open
+    private fun canReachPrivateChat(ctx: CallbackQueryContext, userId: Long): Boolean =
+        try {
+            ctx.sender.execute(SendChatAction.builder().chatId(userId).action(ActionType.TYPING.toString()).build())
+        } catch (e: TelegramApiRequestException) {
+            log.debug { "private chat of $userId is not reachable: ${e.apiResponse}" }
+            false
+        } catch (e: TelegramApiException) {
+            log.warn(e) { "could not check the private chat of $userId" }
+            false
+        }
 
     private fun notifyToast(enabled: Boolean, channel: String, languageCode: String?) =
         localizedString(if (enabled) Localization.NOTIFY_ENABLED else Localization.NOTIFY_DISABLED, languageCode).format(channel)
