@@ -3,6 +3,7 @@ package com.helltar.twitchviewerbot.commands.twitch
 import com.annimon.tgbotsmodule.commands.context.MessageContext
 import com.helltar.twitchviewerbot.Localization
 import com.helltar.twitchviewerbot.bot.BotContext
+import com.helltar.twitchviewerbot.channels.identifyChannel
 import com.helltar.twitchviewerbot.commands.TwitchCommand
 import com.helltar.twitchviewerbot.coroutines.runCatchingPreservingCancellation
 import com.helltar.twitchviewerbot.database.dao.channelsDao
@@ -47,15 +48,12 @@ class AddCommand(botContext: BotContext<MessageContext>) : TwitchCommand(botCont
             replyToMessage(localizedString(Localization.CHANNEL_ALREADY_EXISTS_IN_LIST).format(login))
     }
 
-    // null when twitch has no such channel. when twitch cannot be asked the channel is added unconfirmed,
-    // and ChannelDirectory confirms it later
-    private suspend fun channelId(login: String): Int? {
-        val accounts =
-            runCatchingPreservingCancellation { twitchService.fetchUsersByLogins(listOf(login)) }
-                .getOrElse { return channelsDao.idFor(login) }
-
-        val account = accounts.firstOrNull() ?: return null
-
-        return channelsDao.identify(account.login, account.id)
-    }
+    // null when twitch has no such channel. when twitch cannot be asked the channel is added as it is
+    // stored, unconfirmed if new, and ChannelDirectory sorts it out later
+    private suspend fun channelId(login: String): Int? =
+        runCatchingPreservingCancellation {
+            val account = twitchService.fetchUsersByLogins(listOf(login)).firstOrNull() ?: return null
+            identifyChannel(twitchService, account)
+        }
+            .getOrElse { channelsDao.idFor(login) }
 }

@@ -42,9 +42,9 @@ class ChannelsDao {
      * the account's row takes the new login, and an unconfirmed row that had the login is merged into it,
      * so the users who had either keep the channel.
      *
-     * A row that had the login under another account is that account's, which no longer has the name and,
-     * since ChannelDirectory moves renamed accounts first, no longer exists for Twitch (banned, deleted).
-     * It is deleted, not handed over: its users followed that account, not whoever took the name after it.
+     * A row that has the login under another account is deleted, not handed over: its users followed that
+     * account, not whoever took the name after it. Callers go through `identifyChannel`, which first moves
+     * such an account to its current login, so what is deleted is an account Twitch no longer has.
      */
     suspend fun identify(login: String, twitchId: String): Int = dbTransaction {
         val byId = findByTwitchId(twitchId)
@@ -79,6 +79,11 @@ class ChannelsDao {
                 byId.id
             }
         }
+    }
+
+    /** The account the channel [login] is confirmed for, if it is. */
+    suspend fun holderOf(login: String): String? = dbTransaction {
+        findByLogin(login)?.twitchId
     }
 
     /** Logins Twitch has not confirmed yet. */

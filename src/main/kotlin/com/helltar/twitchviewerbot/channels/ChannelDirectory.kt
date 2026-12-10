@@ -41,13 +41,13 @@ class ChannelDirectory(private val twitchService: TwitchService) {
 
         orderRenames(renamed, known).forEach { account ->
             log.info { "channel renamed: ${known[account.id]} → ${account.login}" }
-            channelsDao.identify(account.login, account.id)
+            identifyChannel(twitchService, account)
         }
 
         val unconfirmed = channelsDao.unconfirmed()
         val confirmed = twitchService.fetchUsersByLogins(unconfirmed)
 
-        confirmed.forEach { channelsDao.identify(it.login, it.id) }
+        confirmed.forEach { identifyChannel(twitchService, it) }
 
         val deleted = channelsDao.deleteUnused()
 
