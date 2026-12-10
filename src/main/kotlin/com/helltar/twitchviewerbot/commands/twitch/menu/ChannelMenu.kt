@@ -175,12 +175,13 @@ class ChannelMenu(
             button(label(Localization.BTN_AUDIO_CLIP), MenuAction.CLIP_AUDIO_ONE, channel, page = page, style = STYLE_PRIMARY)
         )
 
-    // the button carries the state it switches to, so a second press of a stale button does no harm
+    // the button shows the current state, the way the chosen clip length is marked, and a press switches
+    // it. it carries the state it switches to, so a second press of a stale button does no harm
     private fun notifyButton(channel: String, notify: Boolean, action: MenuAction, live: Boolean = false, page: Int = 0) =
         if (notify)
-            button(label(Localization.BTN_NOTIFY_OFF), action, channel, live, page, value = 0)
+            button(label(Localization.BTN_NOTIFICATIONS_ON), action, channel, live, page, STYLE_SUCCESS, value = 0)
         else
-            button(label(Localization.BTN_NOTIFY_ON), action, channel, live, page, value = 1)
+            button(label(Localization.BTN_NOTIFICATIONS_OFF), action, channel, live, page, value = 1)
 
     // null when twitch could not be asked, so the caller can tell "nobody is live" from "unknown"
     private fun fetchLiveLogins(channels: List<String>): Set<String>? {
