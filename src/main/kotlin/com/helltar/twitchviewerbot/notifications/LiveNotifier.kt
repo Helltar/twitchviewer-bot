@@ -6,7 +6,7 @@ import com.helltar.twitchviewerbot.commands.liveNotificationCaption
 import com.helltar.twitchviewerbot.commands.twitch.menu.ChannelMenu
 import com.helltar.twitchviewerbot.coroutines.runCatchingPreservingCancellation
 import com.helltar.twitchviewerbot.database.dao.Subscriber
-import com.helltar.twitchviewerbot.database.dao.channelStreamsDao
+import com.helltar.twitchviewerbot.database.dao.channelsDao
 import com.helltar.twitchviewerbot.database.dao.userChannelsDao
 import com.helltar.twitchviewerbot.database.dao.usersDao
 import com.helltar.twitchviewerbot.twitch.StreamInfo
@@ -47,9 +47,6 @@ class LiveNotifier(
         const val MAX_SEND_ATTEMPTS = 3
         val MAX_RETRY_AFTER = 60.seconds
 
-        // a channel nobody is notified about any more stops being polled, and its row goes after a day
-        val SEEN_STREAM_RETENTION: Duration = Duration.ofDays(1)
-
         val THUMBNAIL_CHECK_TIMEOUT: Duration = Duration.ofSeconds(10)
 
         val log = KotlinLogging.logger {}
@@ -85,11 +82,10 @@ class LiveNotifier(
         // a twitch failure throws, so the cycle is skipped and nothing is marked as seen
         val live = dependencies.twitchService.fetchActiveStreams(channels)
         val now = Instant.now()
-        val started = newStreams.select(live, channelStreamsDao.load(live.map { it.login.lowercase() }), now)
+        val started = newStreams.select(live, channelsDao.seenStreams(live.map { it.login.lowercase() }), now)
 
         // marked before sending: a crash halfway through loses the rest of one round rather than repeating it
-        channelStreamsDao.markLive(live, now)
-        channelStreamsDao.deleteSeenBefore(now - SEEN_STREAM_RETENTION)
+        channelsDao.markLive(live, now)
 
         if (started.isEmpty())
             return

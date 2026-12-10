@@ -1,68 +1,67 @@
 package com.helltar.twitchviewerbot.database.dao
 
 import com.helltar.twitchviewerbot.database.Database.dbTransaction
+import com.helltar.twitchviewerbot.database.tables.ChannelsTable
 import com.helltar.twitchviewerbot.database.tables.UserChannelsTable
 import com.helltar.twitchviewerbot.database.tables.UsersTable
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.flow.toSet
+import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
-import org.jetbrains.exposed.v1.r2dbc.deleteWhere
-import org.jetbrains.exposed.v1.r2dbc.insertIgnore
-import org.jetbrains.exposed.v1.r2dbc.select
-import org.jetbrains.exposed.v1.r2dbc.update
+import org.jetbrains.exposed.v1.core.inSubQuery
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
+import org.jetbrains.exposed.v1.jdbc.insertIgnore
+import org.jetbrains.exposed.v1.jdbc.select
+import org.jetbrains.exposed.v1.jdbc.update
 
 /** A user to tell that [channel] went live. */
 data class Subscriber(val userId: Long, val languageCode: String?, val channel: String)
 
+/** The users' lists. Channels go by their login, see [ChannelsDao] for where the logins live. */
 class UserChannelsDao {
 
-    suspend fun add(userId: Long, channelName: String): Boolean = dbTransaction {
+    private val listed = UserChannelsTable innerJoin ChannelsTable
+
+    suspend fun add(userId: Long, channelId: Int): Boolean = dbTransaction {
         UserChannelsTable
             .insertIgnore {
                 it[this.userId] = userId
-                it[this.channelName] = channelName
+                it[this.channelId] = channelId
             }
             .insertedCount > 0
     }
 
-    suspend fun delete(userId: Long, channelName: String): Boolean = dbTransaction {
-        UserChannelsTable
-            .deleteWhere {
-                UserChannelsTable.userId eq userId and
-                        (UserChannelsTable.channelName eq channelName)
-            } > 0
+    suspend fun delete(userId: Long, login: String): Boolean = dbTransaction {
+        UserChannelsTable.deleteWhere { UserChannelsTable.userId eq userId and channelIs(login) } > 0
     }
 
+    /** The user's channels, alphabetically. */
     suspend fun list(userId: Long): List<String> = dbTransaction {
-        UserChannelsTable
-            .select(UserChannelsTable.channelName)
+        listed
+            .select(ChannelsTable.login)
             .where { UserChannelsTable.userId eq userId }
-            .map { it[UserChannelsTable.channelName] }
-            .toList()
+            .orderBy(ChannelsTable.login to SortOrder.ASC)
+            .map { it[ChannelsTable.login] }
     }
 
-    suspend fun hasChannels(userId: Long): Boolean = dbTransaction {
-        UserChannelsTable
-            .select(UserChannelsTable.userId)
-            .where { UserChannelsTable.userId eq userId }
-            .empty()
-            .not()
+    suspend fun count(userId: Long): Long = dbTransaction {
+        UserChannelsTable.select(UserChannelsTable.userId).where { UserChannelsTable.userId eq userId }.count()
     }
+
+    suspend fun hasChannels(userId: Long): Boolean =
+        count(userId) > 0
 
     /** The user's channels that send a notification when they go live. */
     suspend fun notifying(userId: Long): Set<String> = dbTransaction {
-        UserChannelsTable
-            .select(UserChannelsTable.channelName)
+        listed
+            .select(ChannelsTable.login)
             .where { UserChannelsTable.userId eq userId and (UserChannelsTable.notify eq true) }
-            .map { it[UserChannelsTable.channelName] }
+            .map { it[ChannelsTable.login] }
             .toSet()
     }
 
-    suspend fun setNotify(userId: Long, channelName: String, enabled: Boolean): Boolean = dbTransaction {
-        UserChannelsTable.update({ UserChannelsTable.userId eq userId and (UserChannelsTable.channelName eq channelName) }) {
+    suspend fun setNotify(userId: Long, login: String, enabled: Boolean): Boolean = dbTransaction {
+        UserChannelsTable.update({ UserChannelsTable.userId eq userId and channelIs(login) }) {
             it[notify] = enabled
         } > 0
     }
@@ -72,24 +71,25 @@ class UserChannelsDao {
      * and a private chat the bot can write to.
      */
     suspend fun watched(): List<String> = dbTransaction {
-        (UserChannelsTable innerJoin UsersTable)
-            .select(UserChannelsTable.channelName)
+        (listed innerJoin UsersTable)
+            .select(ChannelsTable.login)
             .withDistinct()
             .where { notificationsReachable() }
-            .map { it[UserChannelsTable.channelName] }
-            .toList()
+            .map { it[ChannelsTable.login] }
     }
 
-    suspend fun subscribers(channels: Collection<String>): List<Subscriber> = dbTransaction {
-        if (channels.isEmpty())
+    suspend fun subscribers(logins: Collection<String>): List<Subscriber> = dbTransaction {
+        if (logins.isEmpty())
             return@dbTransaction emptyList()
 
-        (UserChannelsTable innerJoin UsersTable)
-            .select(UsersTable.userId, UsersTable.languageCode, UserChannelsTable.channelName)
-            .where { notificationsReachable() and (UserChannelsTable.channelName inList channels) }
-            .map { Subscriber(it[UsersTable.userId], it[UsersTable.languageCode], it[UserChannelsTable.channelName]) }
-            .toList()
+        (listed innerJoin UsersTable)
+            .select(UsersTable.userId, UsersTable.languageCode, ChannelsTable.login)
+            .where { notificationsReachable() and (ChannelsTable.login inList logins) }
+            .map { Subscriber(it[UsersTable.userId], it[UsersTable.languageCode], it[ChannelsTable.login]) }
     }
+
+    private fun channelIs(login: String) =
+        UserChannelsTable.channelId inSubQuery ChannelsTable.select(ChannelsTable.id).where { ChannelsTable.login eq login }
 
     private fun notificationsReachable() =
         UserChannelsTable.notify eq true and (UsersTable.privateChatOpen eq true)

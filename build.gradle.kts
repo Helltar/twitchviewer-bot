@@ -18,10 +18,12 @@ dependencies {
     implementation(libs.twitch4j)
     implementation(libs.dotenv.kotlin)
 
-    runtimeOnly(libs.r2dbc.postgresql)
+    runtimeOnly(libs.postgresql)
+    implementation(libs.hikaricp)
     implementation(libs.exposed.core)
-    implementation(libs.exposed.r2dbc)
+    implementation(libs.exposed.jdbc)
     implementation(libs.exposed.java.time)
+    implementation(libs.exposed.migration.jdbc)
 
     implementation(libs.kotlin.logging)
     runtimeOnly(libs.logback.classic)
@@ -36,20 +38,6 @@ application {
 
 kotlin {
     jvmToolchain(25)
-}
-
-// netty, under the postgres driver, loads its epoll library through System.loadLibrary, which the jvm
-// warns about on every start and is to refuse in a future release unless native access is granted. a
-// `java -jar` run takes the grant from the manifest (the shadow jar inherits it), `./gradlew run` from
-// the flag.
-tasks.jar {
-    manifest {
-        attributes("Enable-Native-Access" to "ALL-UNNAMED")
-    }
-}
-
-tasks.withType<JavaExec>().configureEach {
-    jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 
 tasks.test {

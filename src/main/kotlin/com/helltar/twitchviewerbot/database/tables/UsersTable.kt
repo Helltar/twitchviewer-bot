@@ -1,9 +1,10 @@
 package com.helltar.twitchviewerbot.database.tables
 
 import org.jetbrains.exposed.v1.core.Table
-import org.jetbrains.exposed.v1.javatime.timestamp
-import java.time.Instant
+import org.jetbrains.exposed.v1.javatime.CurrentTimestampWithTimeZone
+import org.jetbrains.exposed.v1.javatime.timestampWithTimeZone
 
+/** Telegram users, keyed by their Telegram id. */
 object UsersTable : Table("users") {
 
     val userId = long("user_id")
@@ -15,8 +16,9 @@ object UsersTable : Table("users") {
     // whether the bot may message the user first: set once the user writes to it in private, cleared when
     // telegram refuses a message (the bot blocked, the account deleted)
     val privateChatOpen = bool("private_chat_open").default(false)
-    val updatedAt = timestamp("updated_at").nullable()
-    val createdAt = timestamp("created_at").clientDefault { Instant.now() }
+
+    val updatedAt = timestampWithTimeZone("updated_at").nullable()
+    val createdAt = timestampWithTimeZone("created_at").defaultExpression(CurrentTimestampWithTimeZone)
 
     override val primaryKey = PrimaryKey(userId)
 }

@@ -1,33 +1,40 @@
 package com.helltar.twitchviewerbot.database
 
 import com.helltar.twitchviewerbot.DatabaseConfig
-import com.helltar.twitchviewerbot.database.tables.ChannelStreamsTable
-import com.helltar.twitchviewerbot.database.tables.UserChannelsTable
-import com.helltar.twitchviewerbot.database.tables.UsersTable
+import com.zaxxer.hikari.HikariConfig
+import com.zaxxer.hikari.HikariDataSource
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import org.jetbrains.exposed.v1.r2dbc.R2dbcDatabase
-import org.jetbrains.exposed.v1.r2dbc.R2dbcTransaction
-import org.jetbrains.exposed.v1.r2dbc.SchemaUtils
-import org.jetbrains.exposed.v1.r2dbc.transactions.suspendTransaction
+import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.Database as ExposedDatabase
 
 object Database {
 
-    fun init(config: DatabaseConfig) {
-        val url = "r2dbc:postgresql://${config.host}:${config.port}/${config.name}"
-        val database = R2dbcDatabase.connect(url, user = config.user, password = config.password)
+    // commands, the menu and the background jobs rarely hold a connection at the same moment
+    private const val MAX_POOL_SIZE = 4
 
-        runBlocking {
-            suspendTransaction(database) {
-                Migrations.apply(this)
-                SchemaUtils.createMissingTablesAndColumns(UsersTable, UserChannelsTable, ChannelStreamsTable)
-            }
+    fun init(config: DatabaseConfig) {
+        val dataSource =
+            HikariDataSource(
+                HikariConfig().apply {
+                    jdbcUrl = "jdbc:postgresql://${config.host}:${config.port}/${config.name}"
+                    username = config.user
+                    password = config.password
+                    maximumPoolSize = MAX_POOL_SIZE
+                    poolName = "twitchviewerbot"
+                }
+            )
+
+        val database = ExposedDatabase.connect(dataSource)
+
+        transaction(database) {
+            Migrations.apply(this)
         }
     }
 
-    suspend fun <T> dbTransaction(block: suspend R2dbcTransaction.() -> T): T =
+    suspend fun <T> dbTransaction(block: JdbcTransaction.() -> T): T =
         withContext(Dispatchers.IO) {
-            suspendTransaction { block() }
+            transaction { block() }
         }
 }

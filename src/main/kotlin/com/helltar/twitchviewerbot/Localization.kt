@@ -7,6 +7,7 @@ object Localization {
     const val ADD_COMMAND_INFO = "add_command_info"
     const val CHANNEL_ADDED_TO_LIST = "channel_added_to_list"
     const val CHANNEL_ALREADY_EXISTS_IN_LIST = "channel_already_exists_in_list"
+    const val CHANNEL_NOT_FOUND = "channel_not_found"
     const val CLIP_ALREADY_QUEUED = "clip_already_queued"
     const val CLIP_COMMAND_INFO = "clip_command_info"
     const val CLIP_QUEUE_FULL = "clip_queue_full"

@@ -8,13 +8,13 @@ import com.helltar.twitchviewerbot.database.tables.UsersTable.languageCode
 import com.helltar.twitchviewerbot.database.tables.UsersTable.privateChatOpen
 import com.helltar.twitchviewerbot.database.tables.UsersTable.updatedAt
 import com.helltar.twitchviewerbot.database.tables.UsersTable.username
-import kotlinx.coroutines.flow.singleOrNull
 import org.jetbrains.exposed.v1.core.eq
-import org.jetbrains.exposed.v1.r2dbc.select
-import org.jetbrains.exposed.v1.r2dbc.update
-import org.jetbrains.exposed.v1.r2dbc.upsert
+import org.jetbrains.exposed.v1.jdbc.select
+import org.jetbrains.exposed.v1.jdbc.update
+import org.jetbrains.exposed.v1.jdbc.upsert
 import org.telegram.telegrambots.meta.api.objects.User
-import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
 
 class UsersDao {
 
@@ -26,7 +26,7 @@ class UsersDao {
                     it[firstName] = user.firstName
                     it[username] = user.userName
                     it[languageCode] = user.languageCode
-                    it[updatedAt] = Instant.now()
+                    it[updatedAt] = now()
 
                     // a message from a group says nothing about the private chat, so it leaves the flag alone
                     if (privateChat)
@@ -71,9 +71,12 @@ class UsersDao {
     suspend fun setClipDuration(userId: Long, duration: Int) = dbTransaction {
         UsersTable.update({ UsersTable.userId eq userId }) {
             it[clipDuration] = duration
-            it[updatedAt] = Instant.now()
+            it[updatedAt] = now()
         }
     }
+
+    private fun now() =
+        OffsetDateTime.now(ZoneOffset.UTC)
 }
 
 val usersDao = UsersDao()

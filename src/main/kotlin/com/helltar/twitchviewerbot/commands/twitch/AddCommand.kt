@@ -4,6 +4,8 @@ import com.annimon.tgbotsmodule.commands.context.MessageContext
 import com.helltar.twitchviewerbot.Localization
 import com.helltar.twitchviewerbot.bot.BotContext
 import com.helltar.twitchviewerbot.commands.TwitchCommand
+import com.helltar.twitchviewerbot.coroutines.runCatchingPreservingCancellation
+import com.helltar.twitchviewerbot.database.dao.channelsDao
 import com.helltar.twitchviewerbot.database.dao.userChannelsDao
 
 class AddCommand(botContext: BotContext<MessageContext>) : TwitchCommand(botContext) {
@@ -22,21 +24,38 @@ class AddCommand(botContext: BotContext<MessageContext>) : TwitchCommand(botCont
             replyToMessage(localizedString(Localization.ADD_COMMAND_INFO))
     }
 
-    private suspend fun add(channel: String) {
-        if (!checkChannelNameAndReplyIfInvalid(channel))
+    private suspend fun add(name: String) {
+        if (!checkChannelNameAndReplyIfInvalid(name))
             return
 
-        val userChannelsListSize = loadUserChannels().size
-
-        if (userChannelsListSize < MAX_SAVED_CHANNELS_PER_USER) {
-            if (addChannelToUserList(channel))
-                replyToMessage(localizedString(Localization.CHANNEL_ADDED_TO_LIST).format(channel, dependencies.settings.username))
-            else
-                replyToMessage(localizedString(Localization.CHANNEL_ALREADY_EXISTS_IN_LIST).format(channel))
-        } else
+        if (userChannelsDao.count(userId) >= MAX_SAVED_CHANNELS_PER_USER) {
             replyToMessage(localizedString(Localization.LIST_FULL).format(dependencies.settings.username))
+            return
+        }
+
+        val login = name.lowercase()
+
+        val channelId =
+            channelId(login) ?: run {
+                replyToMessage(localizedString(Localization.CHANNEL_NOT_FOUND).format(login))
+                return
+            }
+
+        if (userChannelsDao.add(userId, channelId))
+            replyToMessage(localizedString(Localization.CHANNEL_ADDED_TO_LIST).format(login, dependencies.settings.username))
+        else
+            replyToMessage(localizedString(Localization.CHANNEL_ALREADY_EXISTS_IN_LIST).format(login))
     }
 
-    private suspend fun addChannelToUserList(channel: String) =
-        userChannelsDao.add(userId, channel.lowercase())
+    // null when twitch has no such channel. when twitch cannot be asked the channel is added unconfirmed,
+    // and ChannelDirectory confirms it later
+    private suspend fun channelId(login: String): Int? {
+        val accounts =
+            runCatchingPreservingCancellation { twitchService.fetchUsersByLogins(listOf(login)) }
+                .getOrElse { return channelsDao.idFor(login) }
+
+        val account = accounts.firstOrNull() ?: return null
+
+        return channelsDao.identify(account.login, account.id)
+    }
 }
