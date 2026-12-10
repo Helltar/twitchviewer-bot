@@ -3,6 +3,7 @@ package com.helltar.twitchviewerbot.channels
 import com.helltar.twitchviewerbot.coroutines.runCatchingPreservingCancellation
 import com.helltar.twitchviewerbot.database.dao.channelsDao
 import com.helltar.twitchviewerbot.twitch.TwitchService
+import com.helltar.twitchviewerbot.twitch.TwitchUser
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.*
 import kotlin.time.Duration.Companion.hours
@@ -38,7 +39,7 @@ class ChannelDirectory(private val twitchService: TwitchService) {
         val known = channelsDao.confirmed().associate { it.twitchId to it.login }
         val renamed = twitchService.fetchUsersByIds(known.keys.toList()).filter { known[it.id] != it.login }
 
-        renamed.forEach { account ->
+        orderRenames(renamed, known).forEach { account ->
             log.info { "channel renamed: ${known[account.id]} → ${account.login}" }
             channelsDao.identify(account.login, account.id)
         }
@@ -55,4 +56,27 @@ class ChannelDirectory(private val twitchService: TwitchService) {
                     "${confirmed.size} of ${unconfirmed.size} confirmed, $deleted unused deleted"
         }
     }
+}
+
+/**
+ * [renamed] ordered so that an account taking a login another renamed account still holds ([known]: id to
+ * login before the renames) comes after that one, or `identify` would take the holder for gone and delete
+ * its channel. A cycle cannot happen on Twitch, which holds a released name for months; if one did, what
+ * is left goes in as it is.
+ */
+internal fun orderRenames(renamed: List<TwitchUser>, known: Map<String, String>): List<TwitchUser> {
+    val holders = known.entries.associate { (id, login) -> login to id }
+    val pending = renamed.associateByTo(LinkedHashMap()) { it.id }
+    val ordered = mutableListOf<TwitchUser>()
+
+    while (pending.isNotEmpty()) {
+        val ready = pending.values.filter { account -> holders[account.login].let { it == null || it == account.id || it !in pending } }
+
+        ready.ifEmpty { pending.values.toList() }.forEach { account ->
+            pending.remove(account.id)
+            ordered += account
+        }
+    }
+
+    return ordered
 }

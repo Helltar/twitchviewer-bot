@@ -5,6 +5,8 @@ import com.helltar.twitchviewerbot.database.tables.ChannelsTable
 import com.helltar.twitchviewerbot.database.tables.UserChannelsTable
 import com.helltar.twitchviewerbot.notifications.SeenStream
 import com.helltar.twitchviewerbot.twitch.StreamInfo
+import io.github.oshai.kotlinlogging.KotlinLogging
+import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.isNotNull
@@ -25,7 +27,9 @@ data class KnownChannel(val twitchId: String, val login: String)
 
 class ChannelsDao {
 
-    private class Row(val id: Int, val login: String)
+    private class Row(val id: Int, val login: String, val twitchId: String?)
+
+    private val log = KotlinLogging.logger {}
 
     /** The id of the channel [login], added without a Twitch id when it is new. */
     suspend fun idFor(login: String): Int = dbTransaction {
@@ -35,12 +39,22 @@ class ChannelsDao {
 
     /**
      * Records that [login] is the account [twitchId] now, and returns the channel's id. Follows a rename:
-     * the account's row takes the new login, and a row that had the login before, unconfirmed or another
-     * account's, is merged into it, so the users who had either keep the channel.
+     * the account's row takes the new login, and an unconfirmed row that had the login is merged into it,
+     * so the users who had either keep the channel.
+     *
+     * A row that had the login under another account is that account's, which no longer has the name and,
+     * since ChannelDirectory moves renamed accounts first, no longer exists for Twitch (banned, deleted).
+     * It is deleted, not handed over: its users followed that account, not whoever took the name after it.
      */
     suspend fun identify(login: String, twitchId: String): Int = dbTransaction {
         val byId = findByTwitchId(twitchId)
-        val byLogin = findByLogin(login)
+        var byLogin = findByLogin(login)
+
+        if (byLogin != null && byLogin.twitchId != null && byLogin.twitchId != twitchId) {
+            log.info { "$login moved from account ${byLogin!!.twitchId} to $twitchId, the old channel is deleted" }
+            ChannelsTable.deleteWhere { ChannelsTable.id eq byLogin!!.id }
+            byLogin = null
+        }
 
         when {
             byId == null && byLogin == null ->
@@ -55,6 +69,7 @@ class ChannelsDao {
             }
 
             else -> {
+                // unconfirmed here: a confirmed one is the same row or was deleted above
                 if (byLogin != null && byLogin.id != byId.id)
                     merge(from = byLogin.id, into = byId.id)
 
@@ -113,18 +128,17 @@ class ChannelsDao {
     }
 
     private fun findByLogin(login: String): Row? =
-        ChannelsTable
-            .select(ChannelsTable.id, ChannelsTable.login)
-            .where { ChannelsTable.login eq login }
-            .singleOrNull()
-            ?.let { Row(it[ChannelsTable.id].value, it[ChannelsTable.login]) }
+        findWhere { ChannelsTable.login eq login }
 
     private fun findByTwitchId(twitchId: String): Row? =
+        findWhere { ChannelsTable.twitchId eq twitchId }
+
+    private fun findWhere(condition: () -> Op<Boolean>): Row? =
         ChannelsTable
-            .select(ChannelsTable.id, ChannelsTable.login)
-            .where { ChannelsTable.twitchId eq twitchId }
+            .select(ChannelsTable.id, ChannelsTable.login, ChannelsTable.twitchId)
+            .where(condition())
             .singleOrNull()
-            ?.let { Row(it[ChannelsTable.id].value, it[ChannelsTable.login]) }
+            ?.let { Row(it[ChannelsTable.id].value, it[ChannelsTable.login], it[ChannelsTable.twitchId]) }
 
     // the users of [from] get [into] instead, notifications on when they had them on for either
     private fun JdbcTransaction.merge(from: Int, into: Int) {
