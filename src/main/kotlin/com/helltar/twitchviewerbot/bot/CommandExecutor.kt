@@ -32,7 +32,7 @@ object CommandExecutor {
 
         val started =
             tryLaunch(RequestKey.forUser(requestKey ?: commandName, userId)) {
-                usersDao.upsert(user)
+                usersDao.upsert(user, privateChat = chat.isUserChat)
                 botCommand.run()
             }
 

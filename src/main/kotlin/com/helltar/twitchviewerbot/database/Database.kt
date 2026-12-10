@@ -1,6 +1,7 @@
 package com.helltar.twitchviewerbot.database
 
 import com.helltar.twitchviewerbot.DatabaseConfig
+import com.helltar.twitchviewerbot.database.tables.ChannelStreamsTable
 import com.helltar.twitchviewerbot.database.tables.UserChannelsTable
 import com.helltar.twitchviewerbot.database.tables.UsersTable
 import kotlinx.coroutines.Dispatchers
@@ -19,7 +20,7 @@ object Database {
 
         runBlocking {
             suspendTransaction(database) {
-                SchemaUtils.createMissingTablesAndColumns(UsersTable, UserChannelsTable)
+                SchemaUtils.createMissingTablesAndColumns(UsersTable, UserChannelsTable, ChannelStreamsTable)
             }
         }
     }

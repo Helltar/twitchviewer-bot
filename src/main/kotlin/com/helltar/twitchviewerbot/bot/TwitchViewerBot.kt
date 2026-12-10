@@ -4,6 +4,7 @@ import com.annimon.tgbotsmodule.BotModule
 import com.annimon.tgbotsmodule.BotModuleOptions
 import com.annimon.tgbotsmodule.beans.Config
 import com.helltar.heartbeat.Heartbeat
+import com.helltar.twitchviewerbot.notifications.LiveNotifier
 import org.telegram.telegrambots.longpolling.util.DefaultGetUpdatesGenerator
 
 class TwitchViewerBot(
@@ -21,6 +22,11 @@ class TwitchViewerBot(
                 .getUpdatesGenerator(heartbeat.beatOn(DefaultGetUpdatesGenerator()))
                 .build()
 
-        return TwitchViewerBotHandler(options, dependencies)
+        val handler = TwitchViewerBotHandler(options, dependencies)
+
+        // the handler is also the telegram client, so this is the first place a sender exists
+        LiveNotifier(dependencies, handler).start()
+
+        return handler
     }
 }

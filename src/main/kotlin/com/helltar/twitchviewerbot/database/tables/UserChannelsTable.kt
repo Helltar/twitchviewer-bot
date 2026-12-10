@@ -9,6 +9,7 @@ object UserChannelsTable : IntIdTable() {
 
     val userId = reference("user_id", UsersTable.userId, onDelete = ReferenceOption.CASCADE)
     val channelName = varchar("channel_name", 50) // todo: ChannelsTable
+    val notify = bool("notify").default(false)
     val createdAt = timestamp("created_at").clientDefault { Instant.now() }
 
     init {

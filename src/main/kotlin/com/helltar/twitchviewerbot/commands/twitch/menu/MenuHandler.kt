@@ -1,5 +1,6 @@
 package com.helltar.twitchviewerbot.commands.twitch.menu
 
+import com.annimon.tgbotsmodule.api.methods.Methods
 import com.annimon.tgbotsmodule.commands.CommandBundle
 import com.annimon.tgbotsmodule.commands.CommandRegistry
 import com.annimon.tgbotsmodule.commands.SimpleCallbackQueryCommand
@@ -23,6 +24,7 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMa
 class MenuHandler(private val dependencies: BotDependencies) : CommandBundle<For> {
 
     private companion object {
+        val SELF_ANSWERING = setOf(MenuAction.NOTIFY, MenuAction.NOTIFY_FROM_ALERT)
         val log = KotlinLogging.logger {}
     }
 
@@ -50,10 +52,12 @@ class MenuHandler(private val dependencies: BotDependencies) : CommandBundle<For
         val started = CommandExecutor.tryLaunch(requestKey(callback)) { dispatch(ctx, callback) }
 
         // acknowledge immediately so the client stops showing the button spinner;
-        // long-running actions (clip/screenshot) keep working in the launched job
-        if (started)
-            ctx.answer("").callAsync(ctx.sender)
-        else
+        // long-running actions (clip/screenshot) keep working in the launched job.
+        // the notification switches answer themselves, with a toast or an alert saying what happened
+        if (started) {
+            if (callback.action !in SELF_ANSWERING)
+                ctx.answer("").callAsync(ctx.sender)
+        } else
             ctx.answer(localizedString(Localization.MANY_REQUEST, user.languageCode)).callAsync(ctx.sender)
     }
 
@@ -88,6 +92,9 @@ class MenuHandler(private val dependencies: BotDependencies) : CommandBundle<For
                 showSettings(ctx, menu, ownerId, callback.page, languageCode)
             }
 
+            MenuAction.NOTIFY -> switchNotify(ctx, callback, menu, languageCode)
+            MenuAction.NOTIFY_FROM_ALERT -> switchNotifyFromAlert(ctx, callback, menu, languageCode)
+
             MenuAction.CLIP_ONE -> callback.channel?.let { clipCommand(ctx, ownerId, languageCode).clip(it) }
 
             MenuAction.CLIP_AUDIO_ONE ->
@@ -111,20 +118,90 @@ class MenuHandler(private val dependencies: BotDependencies) : CommandBundle<For
         }
     }
 
-    private fun openChannel(
+    private suspend fun openChannel(
         ctx: CallbackQueryContext,
         callback: MenuCallback,
         menu: ChannelMenu,
         languageCode: String?
     ) {
         val channel = callback.channel ?: return
+        showChannel(ctx, callback, channel, channel in userChannelsDao.notifying(callback.ownerId), menu, languageCode)
+    }
 
+    private fun showChannel(
+        ctx: CallbackQueryContext,
+        callback: MenuCallback,
+        channel: String,
+        notify: Boolean,
+        menu: ChannelMenu,
+        languageCode: String?
+    ) {
         // the clip buttons are only there for a live channel, so the title says which case this is
         val titleKey = if (callback.live) Localization.TITLE_CHANNEL_LIVE else Localization.TITLE_CHANNEL_OFFLINE
         val title = localizedString(titleKey, languageCode).format(channel.toTwitchHtmlLink(channel))
 
-        editMessage(ctx, title, menu.channelMarkup(channel, callback.live, callback.page))
+        editMessage(ctx, title, menu.channelMarkup(channel, callback.live, notify, callback.page))
     }
+
+    /** The 🔔 switch of a channel in the menu, which may be open in a group. */
+    private suspend fun switchNotify(ctx: CallbackQueryContext, callback: MenuCallback, menu: ChannelMenu, languageCode: String?) {
+        val channel = callback.channel
+        val enable = callback.value == 1
+
+        if (channel == null) {
+            ctx.answer("").callAsync(ctx.sender)
+            return
+        }
+
+        // notifications go to the private chat, which the bot cannot open by itself
+        if (enable && !privateChatOpen(ctx, callback.ownerId)) {
+            ctx.answerAsAlert(localizedString(Localization.NOTIFY_NEEDS_PRIVATE_CHAT, languageCode).format(dependencies.settings.username))
+                .callAsync(ctx.sender)
+
+            return
+        }
+
+        if (!userChannelsDao.setNotify(callback.ownerId, channel, enable)) {
+            // deleted from another menu in the meantime
+            ctx.answer("").callAsync(ctx.sender)
+            showMenu(ctx, menu, callback.ownerId, callback.page, languageCode)
+            return
+        }
+
+        ctx.answer(notifyToast(enable, channel, languageCode)).callAsync(ctx.sender)
+        showChannel(ctx, callback, channel, enable, menu, languageCode)
+    }
+
+    /** The switch under a notification, which is always in the private chat. */
+    private suspend fun switchNotifyFromAlert(ctx: CallbackQueryContext, callback: MenuCallback, menu: ChannelMenu, languageCode: String?) {
+        val channel = callback.channel
+        val enable = callback.value == 1
+
+        if (channel == null || !userChannelsDao.setNotify(callback.ownerId, channel, enable)) {
+            ctx.answer("").callAsync(ctx.sender)
+            return
+        }
+
+        ctx.answer(notifyToast(enable, channel, languageCode)).callAsync(ctx.sender)
+
+        val message = ctx.callbackQuery().message
+
+        Methods.editMessageReplyMarkup(message.chatId, message.messageId)
+            .setReplyMarkup(menu.notificationMarkup(channel, enable))
+            .call(ctx.sender)
+    }
+
+    private suspend fun privateChatOpen(ctx: CallbackQueryContext, ownerId: Long): Boolean {
+        if (ctx.callbackQuery().message.chat.isUserChat) {
+            usersDao.setPrivateChatOpen(ownerId, true)
+            return true
+        }
+
+        return usersDao.isPrivateChatOpen(ownerId)
+    }
+
+    private fun notifyToast(enabled: Boolean, channel: String, languageCode: String?) =
+        localizedString(if (enabled) Localization.NOTIFY_ENABLED else Localization.NOTIFY_DISABLED, languageCode).format(channel)
 
     private suspend fun showMenu(
         ctx: CallbackQueryContext,

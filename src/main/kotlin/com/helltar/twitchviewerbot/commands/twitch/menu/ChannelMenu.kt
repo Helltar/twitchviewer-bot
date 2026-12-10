@@ -34,6 +34,7 @@ class ChannelMenu(
 
         const val ICON_PREV_PAGE = "⬅️"
         const val ICON_NEXT_PAGE = "➡️"
+        const val ICON_NOTIFY = "🔔"
 
         // live status is cached per owner so paging/back/delete within one menu
         // session reuse a single Twitch lookup instead of querying on every click
@@ -43,6 +44,7 @@ class ChannelMenu(
 
     suspend fun main(page: Int = 0): MenuScreen {
         val channels = userChannelsDao.list(ownerId)
+        val notifying = userChannelsDao.notifying(ownerId)
         val liveLogins = fetchLiveLogins(channels)
 
         // only a lookup that answered can say nobody is live; a failed one just shows no live channels
@@ -52,10 +54,10 @@ class ChannelMenu(
             else
                 label(Localization.TITLE_CHOOSE_CHANNEL_OR_ACTION)
 
-        return MenuScreen(title, mainMarkup(channels, liveLogins.orEmpty(), page))
+        return MenuScreen(title, mainMarkup(channels, notifying, liveLogins.orEmpty(), page))
     }
 
-    private fun mainMarkup(channels: List<String>, liveLogins: Set<String>, page: Int): InlineKeyboardMarkup {
+    private fun mainMarkup(channels: List<String>, notifying: Set<String>, liveLogins: Set<String>, page: Int): InlineKeyboardMarkup {
         val keyboard = InlineKeyboardMarkup.builder()
 
         val pages = channels.sortedByDescending { it.lowercase() in liveLogins }.chunked(CHANNELS_PER_PAGE)
@@ -69,7 +71,7 @@ class ChannelMenu(
             .map { channel ->
                 val live = channel.lowercase() in liveLogins
                 button(
-                    channel,
+                    if (channel in notifying) "$ICON_NOTIFY $channel" else channel,
                     MenuAction.OPEN_CHANNEL,
                     channel,
                     live,
@@ -135,29 +137,13 @@ class ChannelMenu(
             .build()
     }
 
-    fun channelMarkup(channel: String, live: Boolean, page: Int): InlineKeyboardMarkup {
+    fun channelMarkup(channel: String, live: Boolean, notify: Boolean, page: Int): InlineKeyboardMarkup {
         val keyboard = InlineKeyboardMarkup.builder()
 
-        if (live) {
-            keyboard.keyboardRow(
-                InlineKeyboardRow(
-                    button(
-                        label(Localization.BTN_SHORT_CLIP),
-                        MenuAction.CLIP_ONE,
-                        channel,
-                        page = page,
-                        style = STYLE_PRIMARY
-                    ),
-                    button(
-                        label(Localization.BTN_AUDIO_CLIP),
-                        MenuAction.CLIP_AUDIO_ONE,
-                        channel,
-                        page = page,
-                        style = STYLE_PRIMARY
-                    )
-                )
-            )
-        }
+        if (live)
+            keyboard.keyboardRow(clipRow(channel, page))
+
+        keyboard.keyboardRow(InlineKeyboardRow(notifyButton(channel, notify, MenuAction.NOTIFY, live, page)))
 
         return keyboard
             .keyboardRow(
@@ -175,6 +161,26 @@ class ChannelMenu(
             )
             .build()
     }
+
+    /** The buttons under a "went live" notification: clips of the stream and a way to mute the channel. */
+    fun notificationMarkup(channel: String, notify: Boolean): InlineKeyboardMarkup =
+        InlineKeyboardMarkup.builder()
+            .keyboardRow(clipRow(channel, page = 0))
+            .keyboardRow(InlineKeyboardRow(notifyButton(channel, notify, MenuAction.NOTIFY_FROM_ALERT)))
+            .build()
+
+    private fun clipRow(channel: String, page: Int) =
+        InlineKeyboardRow(
+            button(label(Localization.BTN_SHORT_CLIP), MenuAction.CLIP_ONE, channel, page = page, style = STYLE_PRIMARY),
+            button(label(Localization.BTN_AUDIO_CLIP), MenuAction.CLIP_AUDIO_ONE, channel, page = page, style = STYLE_PRIMARY)
+        )
+
+    // the button carries the state it switches to, so a second press of a stale button does no harm
+    private fun notifyButton(channel: String, notify: Boolean, action: MenuAction, live: Boolean = false, page: Int = 0) =
+        if (notify)
+            button(label(Localization.BTN_NOTIFY_OFF), action, channel, live, page, value = 0)
+        else
+            button(label(Localization.BTN_NOTIFY_ON), action, channel, live, page, value = 1)
 
     // null when twitch could not be asked, so the caller can tell "nobody is live" from "unknown"
     private fun fetchLiveLogins(channels: List<String>): Set<String>? {

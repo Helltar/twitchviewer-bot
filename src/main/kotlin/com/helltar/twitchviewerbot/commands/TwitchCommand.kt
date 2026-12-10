@@ -7,7 +7,6 @@ import com.helltar.twitchviewerbot.bot.BotDependencies
 import com.helltar.twitchviewerbot.coroutines.runCatchingPreservingCancellation
 import com.helltar.twitchviewerbot.database.dao.userChannelsDao
 import com.helltar.twitchviewerbot.text.escapeHtml
-import com.helltar.twitchviewerbot.text.toHashTag
 import com.helltar.twitchviewerbot.text.toTwitchHtmlLink
 import com.helltar.twitchviewerbot.twitch.StreamInfo
 
@@ -99,15 +98,6 @@ abstract class TwitchCommand(botContext: BotContext<MessageContext>) :
         return true
     }
 
-    protected fun createHtmlCaption(stream: StreamInfo): String {
-        val username = stream.username
-        val category = stream.gameName
-
-        val title = "${stream.login.toTwitchHtmlLink(username)} - ${stream.title}\n\n"
-        val categoryTag = if (category.isNotEmpty()) ", #${category.toHashTag()}" else ""
-        val uptime = localizedString(Localization.STREAM_UPTIME).format(stream.uptime) + "\n\n"
-        val viewersCount = localizedString(Localization.STREAM_VIEWERS).format(stream.viewerCount) + "\n"
-
-        return "$title$viewersCount$uptime#$username$categoryTag"
-    }
+    protected fun createHtmlCaption(stream: StreamInfo): String =
+        stream.htmlCaption(languageCode)
 }

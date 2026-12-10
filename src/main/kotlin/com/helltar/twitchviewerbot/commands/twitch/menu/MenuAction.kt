@@ -10,6 +10,8 @@ enum class MenuAction(val code: String) {
     DELETE_CHANNEL("rm"),
     OPEN_SETTINGS("st"),
     SET_DURATION("du"),
+    NOTIFY("nt"),
+    NOTIFY_FROM_ALERT("na"),
     BACK("bk"),
     PAGE("pg"),
     CLOSE("cl");

@@ -55,13 +55,15 @@ class TwitchService(config: TwitchConfig) {
         val uptime = stream.uptime.formatUptime()
 
         return StreamInfo(
+            stream.id,
             stream.userLogin,
             stream.userName.escapeHtml(),
             stream.title.escapeHtml(),
             stream.viewerCount,
             stream.gameName,
             thumbnailUrl,
-            uptime
+            uptime,
+            stream.startedAtInstant
         )
     }
 

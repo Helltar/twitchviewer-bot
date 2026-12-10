@@ -14,7 +14,7 @@ import java.io.File
 abstract class BotCommand(
     val ctx: MessageContext,
     protected val userId: Long = ctx.user().id,
-    private val languageCode: String? = ctx.user().languageCode
+    protected val languageCode: String? = ctx.user().languageCode
 ) {
 
     protected val arguments: Array<String> = ctx.arguments()
