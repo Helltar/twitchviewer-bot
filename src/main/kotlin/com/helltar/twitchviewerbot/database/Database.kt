@@ -20,6 +20,7 @@ object Database {
 
         runBlocking {
             suspendTransaction(database) {
+                Migrations.apply(this)
                 SchemaUtils.createMissingTablesAndColumns(UsersTable, UserChannelsTable, ChannelStreamsTable)
             }
         }

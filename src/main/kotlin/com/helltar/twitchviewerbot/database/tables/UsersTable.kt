@@ -4,7 +4,7 @@ import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.javatime.timestamp
 import java.time.Instant
 
-object UsersTable : Table() {
+object UsersTable : Table("users") {
 
     val userId = long("user_id")
     val firstName = varchar("first_name", 64)

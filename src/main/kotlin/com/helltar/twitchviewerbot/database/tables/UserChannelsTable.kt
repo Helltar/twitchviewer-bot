@@ -5,7 +5,7 @@ import org.jetbrains.exposed.v1.core.dao.id.IntIdTable
 import org.jetbrains.exposed.v1.javatime.timestamp
 import java.time.Instant
 
-object UserChannelsTable : IntIdTable() {
+object UserChannelsTable : IntIdTable("user_channels") {
 
     val userId = reference("user_id", UsersTable.userId, onDelete = ReferenceOption.CASCADE)
     val channelName = varchar("channel_name", 50) // todo: ChannelsTable
