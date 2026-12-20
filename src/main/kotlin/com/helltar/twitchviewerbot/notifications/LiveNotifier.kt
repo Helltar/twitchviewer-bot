@@ -18,6 +18,7 @@ import org.telegram.telegrambots.meta.api.methods.send.SendPhoto
 import org.telegram.telegrambots.meta.api.objects.InputFile
 import org.telegram.telegrambots.meta.api.objects.LinkPreviewOptions
 import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException
+import java.io.IOException
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -46,6 +47,7 @@ class LiveNotifier(
 
         const val MAX_SEND_ATTEMPTS = 3
         val MAX_RETRY_AFTER = 60.seconds
+        val NETWORK_RETRY_DELAY = 3.seconds
 
         val THUMBNAIL_CHECK_TIMEOUT: Duration = Duration.ofSeconds(10)
 
@@ -148,11 +150,13 @@ class LiveNotifier(
     }
 
     /**
-     * Runs [request], waiting out telegram's flood limit. True when it went through, false when telegram
-     * rejected it, null when there is no point trying anything else for this user.
+     * Runs [request], waiting out telegram's flood limit and retrying when the network fails. True when it
+     * went through, false when telegram rejected it, null when there is no point trying anything else for
+     * this user. A request that timed out may have gone through, so a retry can repeat a notification: the
+     * stream is already marked as seen, and giving up would lose it for good.
      */
     private suspend fun send(subscriber: Subscriber, request: () -> Unit): Boolean? {
-        repeat(MAX_SEND_ATTEMPTS) {
+        repeat(MAX_SEND_ATTEMPTS) { attempt ->
             try {
                 request()
                 return true
@@ -178,8 +182,14 @@ class LiveNotifier(
                     }
                 }
             } catch (e: Exception) {
-                log.error(e) { "notification to ${subscriber.userId} failed" }
-                return null
+                // the client wraps what okhttp throws, so a network failure is the cause
+                if (e.cause !is IOException || attempt == MAX_SEND_ATTEMPTS - 1) {
+                    log.error(e) { "notification to ${subscriber.userId} failed" }
+                    return null
+                }
+
+                log.warn { "notification to ${subscriber.userId} failed, retrying in $NETWORK_RETRY_DELAY: ${e.cause}" }
+                delay(NETWORK_RETRY_DELAY)
             }
         }
 
