@@ -29,6 +29,7 @@ dependencies {
     runtimeOnly(libs.logback.classic)
 
     testImplementation(kotlin("test"))
+    testImplementation(libs.testcontainers.postgresql)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

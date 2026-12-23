@@ -7,6 +7,7 @@ logback = "1.6.8"
 postgresql = "42.7.15"
 hikaricp = "7.1.0"
 shadow = "9.6.1"
+testcontainers = "2.0.5"
 tgbots-module = "9.5.0"
 heartbeat = "0.1.0"
 twitch4j = "1.27.0"
@@ -21,6 +22,7 @@ hikaricp = { module = "com.zaxxer:HikariCP", version.ref = "hikaricp" }
 kotlin-logging = { module = "io.github.oshai:kotlin-logging-jvm", version.ref = "kotlin-logging" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
+testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql", version.ref = "testcontainers" }
 tgbots-module = { module = "com.annimon:tgbots-module", version.ref = "tgbots-module" }
 heartbeat = { module = "com.helltar:heartbeat", version.ref = "heartbeat" }
 twitch4j = { module = "com.github.twitch4j:twitch4j", version.ref = "twitch4j" }
