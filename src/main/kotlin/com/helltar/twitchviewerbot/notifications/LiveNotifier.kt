@@ -10,6 +10,7 @@ import com.helltar.twitchviewerbot.database.dao.channelsDao
 import com.helltar.twitchviewerbot.database.dao.userChannelsDao
 import com.helltar.twitchviewerbot.database.dao.usersDao
 import com.helltar.twitchviewerbot.twitch.StreamInfo
+import com.helltar.twitchviewerbot.twitch.Thumbnails
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.*
 import org.telegram.telegrambots.meta.api.methods.ParseMode
@@ -19,11 +20,6 @@ import org.telegram.telegrambots.meta.api.objects.InputFile
 import org.telegram.telegrambots.meta.api.objects.LinkPreviewOptions
 import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException
 import java.io.IOException
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import java.time.Duration
 import java.time.Instant
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -49,20 +45,11 @@ class LiveNotifier(
         val MAX_RETRY_AFTER = 60.seconds
         val NETWORK_RETRY_DELAY = 3.seconds
 
-        val THUMBNAIL_CHECK_TIMEOUT: Duration = Duration.ofSeconds(10)
-
         val log = KotlinLogging.logger {}
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val newStreams = NewStreams()
-
-    // a missing thumbnail is a redirect to twitch's gray placeholder, so redirects must not be followed
-    private val http =
-        HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .connectTimeout(THUMBNAIL_CHECK_TIMEOUT)
-            .build()
 
     fun start() {
         scope.launch {
@@ -100,8 +87,9 @@ class LiveNotifier(
 
         log.info { "went live: ${streams.keys.joinToString()}, notifying ${subscribers.size} subscription(s)" }
 
-        // checked once per stream, not once per subscriber
-        val withThumbnail = started.filterTo(HashSet()) { hasThumbnail(it) }
+        // twitch makes the first one a few minutes in, usually after the stream is noticed. checked once per
+        // stream, not once per subscriber
+        val withThumbnail = started.filterTo(HashSet()) { Thumbnails.exists(it.thumbnailUrl) }
 
         subscribers.forEach { subscriber ->
             // the streams are marked already, so one subscriber failing must not cost the rest their message
@@ -110,18 +98,6 @@ class LiveNotifier(
 
             delay(SEND_INTERVAL)
         }
-    }
-
-    // twitch makes the first thumbnail of a stream a few minutes in, usually after the stream is noticed
-    private fun hasThumbnail(stream: StreamInfo): Boolean {
-        val request =
-            HttpRequest.newBuilder(URI(stream.thumbnailUrl))
-                .method("HEAD", HttpRequest.BodyPublishers.noBody())
-                .timeout(THUMBNAIL_CHECK_TIMEOUT)
-                .build()
-
-        return runCatchingPreservingCancellation { http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode() == 200 }
-            .getOrDefault(false)
     }
 
     private suspend fun notify(subscriber: Subscriber, stream: StreamInfo, hasThumbnail: Boolean) {

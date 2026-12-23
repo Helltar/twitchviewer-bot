@@ -47,9 +47,9 @@ abstract class BotCommand(
             .call(ctx.sender)
             .isNullOrEmpty()
 
-    protected fun replyToMessageWithPhoto(url: String, caption: String): Boolean =
+    protected fun replyToMessageWithPhoto(photo: ByteArray, displayName: String, caption: String): Boolean =
         ctx.replyToMessageWithPhoto()
-            .setFile(url)
+            .setFile(displayName, photo.inputStream())
             .setCaption(caption)
             .setParseMode(ParseMode.HTML)
             .call(ctx.sender) != null
