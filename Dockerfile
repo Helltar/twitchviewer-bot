@@ -1,4 +1,4 @@
-FROM gradle:9.9.2-jdk25-alpine AS builder
+FROM gradle:9.9.4-jdk25-alpine AS builder
 
 WORKDIR /app
 
