@@ -4,27 +4,18 @@ import com.annimon.tgbotsmodule.commands.context.MessageContext
 import com.helltar.twitchviewerbot.Localization
 import com.helltar.twitchviewerbot.bot.BotContext
 import com.helltar.twitchviewerbot.commands.TwitchCommand
+import com.helltar.twitchviewerbot.coroutines.runCatchingPreservingCancellation
 import com.helltar.twitchviewerbot.database.dao.usersDao
 import com.helltar.twitchviewerbot.media.ClipFormat
-import com.helltar.twitchviewerbot.media.ClipProcesses.ffmpegExtractAudio
-import com.helltar.twitchviewerbot.media.ClipProcesses.ffmpegPrepareClip
-import com.helltar.twitchviewerbot.media.ClipProcesses.kill
-import com.helltar.twitchviewerbot.media.ClipProcesses.probeVideoInfo
-import com.helltar.twitchviewerbot.media.ClipProcesses.startStreamlinkProcess
+import com.helltar.twitchviewerbot.media.ClipRecorder
 import com.helltar.twitchviewerbot.media.ClipSlots
-import com.helltar.twitchviewerbot.media.ClipTempStorage
-import com.helltar.twitchviewerbot.media.VideoInfo
-import com.helltar.twitchviewerbot.text.plusUUID
-import com.helltar.twitchviewerbot.text.toTwitchHtmlLink
+import com.helltar.twitchviewerbot.media.Recording
 import com.helltar.twitchviewerbot.twitch.StreamInfo
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
 
 class ClipCommand(
@@ -33,19 +24,6 @@ class ClipCommand(
 ) : TwitchCommand(botContext) {
 
     private companion object {
-        const val DEFAULT_CLIP_DURATION_SEC = 30L
-
-        // Bot API rejects uploads over 50 MB; decimal megabytes to stay under the limit regardless of how Telegram counts
-        const val MAX_UPLOAD_SIZE_BYTES = 50_000_000L
-
-        // stream copy keeps the source bitrate, so size scales ~linearly with duration;
-        // the margin absorbs container overhead and the cut landing past the requested timestamp
-        const val TRIM_SAFETY_FACTOR = 0.95
-
-        // extra wall-clock headroom over the clip duration before the process is treated as hung and killed,
-        // covering stream resolution, playlist fetching and initial buffering
-        const val STREAMLINK_TIMEOUT_HEADROOM_SEC = 30L
-
         // changes this close together share one status edit: a clip finishing and the next one taking its slot,
         // or a whole batch finishing at once
         val STATUS_EDIT_DELAY = 1.seconds
@@ -54,8 +32,7 @@ class ClipCommand(
         val log = KotlinLogging.logger {}
     }
 
-    private val processes = ConcurrentLinkedQueue<Process>()
-    private var clipDurationSec = DEFAULT_CLIP_DURATION_SEC
+    private val recorder = ClipRecorder(format)
 
     override suspend fun run() {
         val selection = selectChannels(Localization.CLIP_COMMAND_INFO) ?: return
@@ -63,8 +40,7 @@ class ClipCommand(
     }
 
     suspend fun fetchAndSendClips(channels: List<String>, named: Set<String> = emptySet()) {
-        clipDurationSec = usersDao.clipDuration(userId).toLong()
-
+        val durationSec = usersDao.clipDuration(userId).toLong()
         val streams = fetchLiveStreams(channels, named)
 
         if (streams.isEmpty())
@@ -87,7 +63,7 @@ class ClipCommand(
         }
 
         try {
-            recordClips(clips)
+            recordClips(clips, durationSec)
         } finally {
             // a clip cancelled before its coroutine ever ran never reached its own close
             tickets.values.forEach { it.close() }
@@ -97,24 +73,31 @@ class ClipCommand(
     suspend fun clip(channel: String) =
         fetchAndSendClips(listOf(channel), setOf(channel))
 
-    private suspend fun recordClips(clips: List<Pair<StreamInfo, ClipSlots.Ticket>>) = coroutineScope {
-        // the clips that find a free slot start right away, the rest wait behind this or another request of the user
+    private suspend fun recordClips(clips: List<Pair<StreamInfo, ClipSlots.Ticket>>, durationSec: Long) = coroutineScope {
+        // the clips that find a free slot start right away, the rest wait behind this or another request
         val (recording, waiting) = clips.partition { (_, ticket) -> ticket.tryTakeSlot() }
-        val status = ClipStatus(recording.map { it.first }, waiting.map { it.first })
+        val status = ClipStatus(recording.map { it.first }, waiting.map { it.first }, durationSec)
         val statusText = status.text.value
+
+        // null when telegram did not take the message: the clips record all the same, only without a status
         val statusMessageId = replyToMessage(statusText)
-        val statusUpdates = launch { showStatusUpdates(statusMessageId, statusText, status) }
+        val statusUpdates = statusMessageId?.let { launch { showStatusUpdates(it, statusText, status) } }
 
         val jobs =
             clips.map { (stream, ticket) ->
                 launch {
                     try {
-                        if (!ticket.hasSlot) {
-                            ticket.awaitSlot()
-                            status.started(stream)
-                        }
+                        val current =
+                            if (ticket.hasSlot)
+                                stream
+                            else {
+                                ticket.awaitSlot()
+                                status.started(stream)
+                                refreshed(stream)
+                            }
 
-                        downloadAndSendClip(stream)
+                        if (current != null)
+                            recordAndSendClip(current, durationSec)
                     } finally {
                         status.finished(stream)
                         ticket.close()
@@ -125,16 +108,22 @@ class ClipCommand(
         try {
             jobs.joinAll()
         } finally {
-            statusUpdates.cancel()
-
-            if (processes.isNotEmpty()) {
-                log.warn { "stopping ${processes.size} leftover process(es) for user-$userId: pids ${processes.map { it.pid() }}" }
-                processes.forEach { it.kill() }
-                processes.clear()
-            }
-
-            deleteMessageAsync(statusMessageId)
+            statusUpdates?.cancel()
+            statusMessageId?.let { deleteMessageAsync(it) }
         }
+    }
+
+    // a clip can wait in the queue for many minutes: by its turn the title and the viewers have changed, or
+    // the stream is over, which is said and gives null. when twitch cannot be asked the recording just tries
+    private fun refreshed(stream: StreamInfo): StreamInfo? {
+        val live =
+            runCatchingPreservingCancellation { twitchService.fetchActiveStreams(listOf(stream.login)) }
+                .getOrElse { return stream }
+
+        if (live.isEmpty())
+            replyToMessage(localizedString(Localization.NOT_LIVE).format(channelLinks(listOf(stream))))
+
+        return live.firstOrNull()
     }
 
     private suspend fun showStatusUpdates(messageId: Int, initialText: String, status: ClipStatus) {
@@ -153,7 +142,7 @@ class ClipCommand(
     }
 
     /** What the status message of one request shows: its clips recording now and those waiting for a slot. */
-    private inner class ClipStatus(recording: List<StreamInfo>, waiting: List<StreamInfo>) {
+    private inner class ClipStatus(recording: List<StreamInfo>, waiting: List<StreamInfo>, private val durationSec: Long) {
 
         private val lock = Any()
         private val recording = recording.toMutableList() // guarded by lock
@@ -183,90 +172,41 @@ class ClipCommand(
         private fun render(): String =
             buildList {
                 if (recording.isNotEmpty())
-                    add(localizedString(startMessageKey()).format(channelLinks(recording), clipDurationSec))
+                    add(localizedString(startMessageKey()).format(channelLinks(recording), durationSec))
 
                 if (waiting.isNotEmpty())
                     add(localizedString(Localization.CLIP_QUEUED).format(channelLinks(waiting)))
             }.joinToString("\n")
     }
 
-    private suspend fun downloadAndSendClip(stream: StreamInfo) {
-        val channelLogin = stream.login
-        val tempName = channelLogin.plusUUID()
-        val streamlinkFile = generateOutputFilename("streamlink", tempName, "ts")
-        val outFile = generateOutputFilename("out", tempName, format.fileExtension)
+    // one clip failing is reported and leaves the others of the request alone
+    private suspend fun recordAndSendClip(stream: StreamInfo, durationSec: Long) {
+        log.info { "recording ${durationSec}s ${format.name.lowercase()} clip of ${stream.login} for user-$userId" }
 
-        try {
-            log.info { "recording ${clipDurationSec}s ${format.name.lowercase()} clip of $channelLogin for user-$userId" }
+        val sent =
+            runCatchingPreservingCancellation {
+                recorder.record(stream.login, durationSec) { recording ->
+                    // canceled while a process was ending by itself: nothing is sent any more
+                    currentCoroutineContext().ensureActive()
 
-            startStreamlinkProcess(channelLogin, streamlinkFile, clipDurationSec, format.streamlinkQuality)
-                .waitForExit(clipDurationSec + STREAMLINK_TIMEOUT_HEADROOM_SEC)
+                    when (recording) {
+                        is Recording.Clip -> sendClip(recording, stream, durationSec)
+                        Recording.Failed -> false
 
-            currentCoroutineContext().ensureActive()
-
-            prepareMedia(streamlinkFile, outFile, clipDurationSec)
-                .waitForExit(clipDurationSec)
-
-            currentCoroutineContext().ensureActive()
-
-            val clipFile = File(outFile)
-
-            if (!clipFile.exists()) {
-                replyToMessage(localizedString(Localization.GET_CLIP_FAIL))
-                return
+                        Recording.TooLarge -> {
+                            replyToMessage(localizedString(Localization.CLIP_TOO_LARGE))
+                            true // answered
+                        }
+                    }
+                }
+            }.getOrElse {
+                log.error(it) { "error processing clip of ${stream.login} for user-$userId" }
+                false
             }
 
-            val trimmedDurationSec =
-                if (clipFile.length() > MAX_UPLOAD_SIZE_BYTES)
-                    trimToUploadLimit(streamlinkFile, outFile, clipFile.length())
-                else
-                    null
-
-            currentCoroutineContext().ensureActive()
-
-            if (!clipFile.exists() || clipFile.length() > MAX_UPLOAD_SIZE_BYTES) {
-                log.warn { "clip of $channelLogin for user-$userId exceeds the upload limit even after trimming" }
-                replyToMessage(localizedString(Localization.CLIP_TOO_LARGE))
-                return
-            }
-
-            val videoInfo = if (format == ClipFormat.VIDEO) prepareVideoInfo(outFile) else null
-            sendMedia(outFile, stream, videoInfo, trimmedDurationSec)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log.warn { "error processing clip for $channelLogin: ${e.message}" }
-        } finally {
-            File(outFile).delete()
-            File(streamlinkFile).delete()
-        }
+        if (!sent)
+            replyToMessage(localizedString(Localization.GET_CLIP_FAIL).format(channelLinks(listOf(stream))))
     }
-
-    private fun prepareMedia(inputFile: String, outFile: String, durationSec: Long): Process =
-        when (format) {
-            ClipFormat.VIDEO -> ffmpegPrepareClip(inputFile, outFile, durationSec)
-            ClipFormat.AUDIO -> ffmpegExtractAudio(inputFile, outFile, durationSec)
-        }
-
-    private suspend fun trimToUploadLimit(streamlinkFile: String, outFile: String, clipSizeBytes: Long): Long {
-        // the recording can come out shorter than requested (stream lag, late start), so size the cut off the real duration
-        val actualDurationSec = prepareVideoInfo(outFile)?.durationSec?.toLong() ?: clipDurationSec
-
-        val trimmedDurationSec =
-            (actualDurationSec * TRIM_SAFETY_FACTOR * MAX_UPLOAD_SIZE_BYTES / clipSizeBytes).toLong().coerceAtLeast(1)
-
-        log.info { "clip is $clipSizeBytes bytes, re-cutting from $actualDurationSec to $trimmedDurationSec s to fit the upload limit" }
-
-        File(outFile).delete()
-
-        prepareMedia(streamlinkFile, outFile, trimmedDurationSec)
-            .waitForExit(clipDurationSec)
-
-        return trimmedDurationSec
-    }
-
-    private suspend fun prepareVideoInfo(videoFile: String): VideoInfo? =
-        runInterruptible(Dispatchers.IO) { probeVideoInfo(videoFile) }
 
     private fun startMessageKey(): String =
         when (format) {
@@ -274,48 +214,24 @@ class ClipCommand(
             ClipFormat.AUDIO -> Localization.START_GET_AUDIO_CLIP
         }
 
-    private fun sendMedia(file: String, stream: StreamInfo, videoInfo: VideoInfo?, trimmedDurationSec: Long? = null) {
+    private fun sendClip(clip: Recording.Clip, stream: StreamInfo, durationSec: Long): Boolean {
         val displayName = clipDisplayName(stream.login)
 
         var caption = createHtmlCaption(stream)
 
-        if (trimmedDurationSec != null)
-            caption += "\n\n" + localizedString(Localization.CLIP_TRIMMED).format(trimmedDurationSec)
+        if (clip.trimmedToSec != null)
+            caption += "\n\n" + localizedString(Localization.CLIP_TRIMMED).format(clip.trimmedToSec)
 
-        when (format) {
-            ClipFormat.VIDEO -> replyToMessageWithVideo(file, displayName, caption, videoInfo)
+        return when (format) {
+            ClipFormat.VIDEO -> replyToMessageWithVideo(clip.file, displayName, caption, clip.videoInfo)
             ClipFormat.AUDIO ->
-                replyToMessageWithAudio(file, displayName, stream.login, caption, (trimmedDurationSec ?: clipDurationSec).toInt())
-        }
-    }
-
-    private suspend fun Process.waitForExit(timeout: Long) {
-        processes.add(this)
-
-        try {
-            if (!runInterruptible(Dispatchers.IO) { waitFor(timeout, TimeUnit.SECONDS) }) {
-                // remove before kill() so the leftover cleanup in recordClips can't race and kill it twice
-                processes.remove(this)
-                kill()
-            }
-        } catch (e: CancellationException) {
-            processes.remove(this)
-            kill()
-            throw e
-        } finally {
-            processes.remove(this)
+                replyToMessageWithAudio(clip.file, displayName, stream.login, caption, (clip.trimmedToSec ?: durationSec).toInt())
         }
     }
 
     // video and audio of one channel are separate clips, both may be queued at once
     private fun slotKey(stream: StreamInfo) =
         "${format.name.lowercase()}:${stream.login.lowercase()}"
-
-    private fun channelLinks(streams: List<StreamInfo>) =
-        streams.joinToString { it.login.toTwitchHtmlLink(it.username) }
-
-    private fun generateOutputFilename(prefix: String, tempName: String, extension: String) =
-        ClipTempStorage.clipsDir.resolve("${prefix}_$tempName.$extension").toString()
 
     private fun clipDisplayName(channelLogin: String): String =
         "${channelLogin}_${LocalDateTime.now().format(CLIP_NAME_TIMESTAMP)}.${format.fileExtension}"

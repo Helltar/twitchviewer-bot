@@ -14,6 +14,8 @@ object Database {
     // commands, the menu and the background jobs rarely hold a connection at the same moment
     private const val MAX_POOL_SIZE = 4
 
+    private lateinit var database: ExposedDatabase
+
     fun init(config: DatabaseConfig) {
         val dataSource =
             HikariDataSource(
@@ -26,7 +28,7 @@ object Database {
                 }
             )
 
-        val database = ExposedDatabase.connect(dataSource)
+        database = ExposedDatabase.connect(dataSource)
 
         transaction(database) {
             Migrations.apply(this)
@@ -35,6 +37,6 @@ object Database {
 
     suspend fun <T> dbTransaction(block: JdbcTransaction.() -> T): T =
         withContext(Dispatchers.IO) {
-            transaction { block() }
+            transaction(database) { block() }
         }
 }

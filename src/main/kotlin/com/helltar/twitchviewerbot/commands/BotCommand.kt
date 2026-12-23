@@ -7,7 +7,6 @@ import com.helltar.twitchviewerbot.media.VideoInfo
 import org.telegram.telegrambots.meta.api.methods.ParseMode
 import org.telegram.telegrambots.meta.api.objects.InputFile
 import org.telegram.telegrambots.meta.api.objects.media.InputMediaPhoto
-import org.telegram.telegrambots.meta.api.objects.message.Message
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup
 import java.io.File
 
@@ -21,13 +20,17 @@ abstract class BotCommand(
 
     abstract suspend fun run()
 
-    fun replyToMessage(text: String, webPagePreview: Boolean = false, replyMarkup: InlineKeyboardMarkup? = null): Int =
+    // the library's call() does not throw when telegram refuses a request or cannot be reached: it logs the
+    // error and returns null, or an empty list for an album. the helpers below pass that on
+
+    /** The id of the sent message, null when it was not sent. */
+    fun replyToMessage(text: String, webPagePreview: Boolean = false, replyMarkup: InlineKeyboardMarkup? = null): Int? =
         ctx.replyToMessage(text)
             .setReplyMarkup(replyMarkup)
             .setParseMode(ParseMode.HTML)
             .setWebPagePreviewEnabled(webPagePreview)
             .call(ctx.sender)
-            .messageId
+            ?.messageId
 
     fun replyToMessageAsync(text: String, webPagePreview: Boolean = false, replyMarkup: InlineKeyboardMarkup? = null) {
         ctx.replyToMessage(text)
@@ -37,28 +40,28 @@ abstract class BotCommand(
             .callAsync(ctx.sender)
     }
 
-    protected fun replyToMessageWithMediaGroup(media: List<InputMediaPhoto>) {
-        ctx.replyWithMediaGroup()
+    /** True when the album was sent, as with the other media below. */
+    protected fun replyToMessageWithMediaGroup(media: List<InputMediaPhoto>): Boolean =
+        !ctx.replyToMessageWithMediaGroup()
             .setMedias(media)
-            .setReplyToMessageId(ctx.messageId())
             .call(ctx.sender)
-    }
+            .isNullOrEmpty()
 
-    protected fun replyToMessageWithPhoto(url: String, caption: String): Message =
+    protected fun replyToMessageWithPhoto(url: String, caption: String): Boolean =
         ctx.replyToMessageWithPhoto()
             .setFile(url)
             .setCaption(caption)
             .setParseMode(ParseMode.HTML)
-            .call(ctx.sender)
+            .call(ctx.sender) != null
 
     protected fun replyToMessageWithVideo(
-        filename: String,
+        file: File,
         displayName: String,
         caption: String,
         videoInfo: VideoInfo? = null
-    ): Message =
+    ): Boolean =
         ctx.replyToMessageWithVideo()
-            .setFile(InputFile(File(filename), displayName))
+            .setFile(InputFile(file, displayName))
             .setCaption(caption)
             .setParseMode(ParseMode.HTML)
             .setSupportsStreaming(true)
@@ -67,23 +70,23 @@ abstract class BotCommand(
                 videoInfo?.height?.let { setHeight(it) }
                 videoInfo?.durationSec?.let { setDuration(it) }
             }
-            .call(ctx.sender)
+            .call(ctx.sender) != null
 
     protected fun replyToMessageWithAudio(
-        filename: String,
+        file: File,
         displayName: String,
         performer: String,
         caption: String,
         durationSec: Int
-    ): Message =
+    ): Boolean =
         ctx.replyToMessageWithAudio()
-            .setFile(InputFile(File(filename), displayName))
+            .setFile(InputFile(file, displayName))
             .setTitle(displayName.substringBeforeLast('.'))
             .setPerformer(performer)
             .setDuration(durationSec)
             .setCaption(caption)
             .setParseMode(ParseMode.HTML)
-            .call(ctx.sender)
+            .call(ctx.sender) != null
 
     protected fun editMessage(messageId: Int, text: String) {
         Methods.editMessageText(ctx.chatId(), messageId, text)

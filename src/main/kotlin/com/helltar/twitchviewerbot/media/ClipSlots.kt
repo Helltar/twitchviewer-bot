@@ -8,21 +8,30 @@ import java.util.concurrent.atomic.AtomicBoolean
  * The recording slots of one user. At most [MAX_CONCURRENT] clips record at a time, however many /clip
  * commands and menu buttons asked for them, and at most [MAX_PENDING] are recording or waiting for a slot.
  * A clip is claimed under a key, so the same clip is never queued twice.
+ *
+ * All users together share [total] slots: each recording is a streamlink process of its own, and memory for
+ * them is limited. A clip asks for one of those only once its user has a slot free, so a user with a long
+ * queue has no more than [MAX_CONCURRENT] clips in line ahead of everybody else.
  */
-class ClipSlots private constructor() {
+class ClipSlots internal constructor(private val total: Semaphore) {
 
     companion object {
         const val MAX_CONCURRENT = 3
         const val MAX_PENDING = 32
 
+        // a streamlink holds about 60 MB, and the bot's container has some 270 MB to spare for them
+        const val MAX_CONCURRENT_TOTAL = 3
+
+        private val sharedTotal = Semaphore(MAX_CONCURRENT_TOTAL)
+
         // one entry per user who has recorded a clip; an idle one holds a semaphore and an empty set
         private val users = ConcurrentHashMap<Long, ClipSlots>()
 
         fun forUser(userId: Long): ClipSlots =
-            users.computeIfAbsent(userId) { ClipSlots() }
+            users.computeIfAbsent(userId) { ClipSlots(sharedTotal) }
     }
 
-    // fair: clips get the freed slots in the order they started waiting, across requests
+    // fair, as is the shared one: clips get the freed slots in the order they started waiting, across requests
     private val permits = Semaphore(MAX_CONCURRENT)
     private val lock = Any()
     private val claimed = HashSet<String>() // guarded by lock
@@ -61,13 +70,28 @@ class ClipSlots private constructor() {
 
         /** Takes a free slot if there is one, without waiting. */
         fun tryTakeSlot(): Boolean {
-            hasSlot = permits.tryAcquire()
+            if (!permits.tryAcquire())
+                return false
+
+            hasSlot = total.tryAcquire()
+
+            if (!hasSlot)
+                permits.release()
+
             return hasSlot
         }
 
         /** Waits for a free slot; cancelling the wait leaves no slot taken. */
         suspend fun awaitSlot() {
             permits.acquire()
+
+            try {
+                total.acquire()
+            } catch (e: Throwable) {
+                permits.release()
+                throw e
+            }
+
             hasSlot = true
         }
 
@@ -75,8 +99,11 @@ class ClipSlots private constructor() {
             if (!closed.compareAndSet(false, true))
                 return
 
-            if (hasSlot)
+            // the shared slot first: whoever waits for it already goes before this user's next clip
+            if (hasSlot) {
+                total.release()
                 permits.release()
+            }
 
             unclaim(key)
         }

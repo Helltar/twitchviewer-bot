@@ -20,7 +20,9 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import org.telegram.telegrambots.meta.api.methods.ActionType
 import org.telegram.telegrambots.meta.api.methods.ParseMode
 import org.telegram.telegrambots.meta.api.methods.send.SendChatAction
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText
 import org.telegram.telegrambots.meta.api.objects.Update
+import org.telegram.telegrambots.meta.api.objects.message.Message
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException
 import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException
@@ -53,7 +55,7 @@ class MenuHandler(private val dependencies: BotDependencies) : CommandBundle<For
             return
         }
 
-        val started = CommandExecutor.tryLaunch(requestKey(callback)) { dispatch(ctx, callback) }
+        val started = CommandExecutor.tryLaunch(requestKey(callback), onFailure = { reportFailure(ctx, callback) }) { dispatch(ctx, callback) }
 
         // acknowledge immediately so the client stops showing the button spinner;
         // long-running actions (clip/screenshot) keep working in the launched job.
@@ -63,6 +65,16 @@ class MenuHandler(private val dependencies: BotDependencies) : CommandBundle<For
                 ctx.answer("").callAsync(ctx.sender)
         } else
             ctx.answer(localizedString(Localization.MANY_REQUEST, user.languageCode)).callAsync(ctx.sender)
+    }
+
+    private fun reportFailure(ctx: CallbackQueryContext, callback: MenuCallback) {
+        val text = localizedString(Localization.SOMETHING_WENT_WRONG, ctx.user().languageCode)
+
+        // the other buttons have been answered by now, and a click takes only one answer
+        if (callback.action in SELF_ANSWERING)
+            ctx.answer(text).callAsync(ctx.sender)
+        else
+            Methods.sendMessage(ctx.callbackQuery().message.chatId, text).callAsync(ctx.sender)
     }
 
     private suspend fun dispatch(ctx: CallbackQueryContext, callback: MenuCallback) {
@@ -276,16 +288,37 @@ class MenuHandler(private val dependencies: BotDependencies) : CommandBundle<For
         languageCode: String?
     ): BotContext<MessageContext> =
         BotContext(
-            MessageContext(ctx.sender, Update().apply { message = ctx.message() }, ""),
+            MessageContext(ctx.sender, Update().apply { message = ctx.menuMessage() }, ""),
             dependencies,
             Actor(ownerId, languageCode)
         )
 
-    private fun editMessage(ctx: CallbackQueryContext, text: String, replyMarkup: InlineKeyboardMarkup? = null) =
-        ctx.editMessage(text, replyMarkup)
-            .setParseMode(ParseMode.HTML)
-            .disableWebPagePreview()
-            .call(ctx.sender)
+    // telegram leaves the content out of a message that is too old or deleted, and the library gives null for
+    // it. the chat and the id are still there, and they are all a reply needs
+    private fun CallbackQueryContext.menuMessage(): Message =
+        message() ?: callbackQuery().message.let { Message.builder().chat(it.chat).messageId(it.messageId).build() }
+
+    private fun editMessage(ctx: CallbackQueryContext, text: String, replyMarkup: InlineKeyboardMarkup? = null) {
+        val message = ctx.callbackQuery().message
+
+        val edit =
+            EditMessageText.builder()
+                .chatId(message.chatId)
+                .messageId(message.messageId)
+                .text(text)
+                .replyMarkup(replyMarkup)
+                .parseMode(ParseMode.HTML)
+                .disableWebPagePreview(true)
+                .build()
+
+        try {
+            ctx.sender.execute(edit)
+        } catch (e: TelegramApiException) {
+            // pressing the clip length already chosen, or a button twice, changes nothing
+            if ((e as? TelegramApiRequestException)?.apiResponse?.contains("message is not modified") != true)
+                log.error(e) { "could not edit the menu of ${ctx.user().id}" }
+        }
+    }
 
     private fun requestKey(callback: MenuCallback): String =
         when (callback.action) {

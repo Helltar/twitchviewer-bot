@@ -104,7 +104,10 @@ class LiveNotifier(
         val withThumbnail = started.filterTo(HashSet()) { hasThumbnail(it) }
 
         subscribers.forEach { subscriber ->
-            streams[subscriber.channel]?.let { notify(subscriber, it, it in withThumbnail) }
+            // the streams are marked already, so one subscriber failing must not cost the rest their message
+            runCatchingPreservingCancellation { streams[subscriber.channel]?.let { notify(subscriber, it, it in withThumbnail) } }
+                .onFailure { log.error(it) { "notification to ${subscriber.userId} failed" } }
+
             delay(SEND_INTERVAL)
         }
     }

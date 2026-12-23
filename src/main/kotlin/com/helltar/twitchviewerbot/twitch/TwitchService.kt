@@ -5,10 +5,7 @@ import com.github.twitch4j.helix.domain.Stream
 import com.github.twitch4j.helix.domain.UserList
 import com.netflix.hystrix.HystrixCommand
 import com.helltar.twitchviewerbot.TwitchConfig
-import com.helltar.twitchviewerbot.text.escapeHtml
 import io.github.oshai.kotlinlogging.KotlinLogging
-import java.time.Duration
-import java.util.*
 
 class TwitchService(config: TwitchConfig) {
 
@@ -68,21 +65,16 @@ class TwitchService(config: TwitchConfig) {
 
     private fun mapStream(stream: Stream): StreamInfo {
         val thumbnailUrl = stream.getThumbnailUrl(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT) + "?t=${System.currentTimeMillis()}"
-        val uptime = stream.uptime.formatUptime()
 
         return StreamInfo(
             stream.id,
             stream.userLogin,
-            stream.userName.escapeHtml(),
-            stream.title.escapeHtml(),
+            stream.userName,
+            stream.title,
             stream.viewerCount,
             stream.gameName,
             thumbnailUrl,
-            uptime,
             stream.startedAtInstant
         )
     }
-
-    private fun Duration.formatUptime() =
-        String.format(Locale.ROOT, "%02d:%02d", toHours(), toMinutesPart())
 }

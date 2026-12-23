@@ -12,7 +12,7 @@ class NewStreamsTest {
     private val newStreams = NewStreams(maxAge = Duration.ofMinutes(15), reconnectGrace = Duration.ofMinutes(10))
 
     private fun stream(login: String, id: String, startedMinutesAgo: Long = 1) =
-        StreamInfo(id, login, login, "title", 0, "", "", "00:01", now.minus(Duration.ofMinutes(startedMinutesAgo)))
+        StreamInfo(id, login, login, "title", 0, "", "", now.minus(Duration.ofMinutes(startedMinutesAgo)))
 
     private fun seen(id: String, minutesAgo: Long) =
         SeenStream(id, now.minus(Duration.ofMinutes(minutesAgo)))

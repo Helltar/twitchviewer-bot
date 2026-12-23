@@ -57,12 +57,16 @@ docker compose -f compose.yaml -f compose.local.yaml up -d
 - `/clip <channel> <channel> ...` - from several channels at once
 - names and filters combine: `/clip em. ma. !emi.` records the tracked channels starting with `em` or `ma`, except those starting with `emi`
 
-Clips record three at a time per user. The rest wait in a queue, and another `/clip` sent meanwhile joins the same queue.
+Clips record three at a time, for all users together. The rest wait in a queue, and another `/clip` sent meanwhile joins it. A user with many clips queued does not hold up the others: a freed slot goes to whoever has waited for it, three clips per user at most.
 
 **`/screenshot`** - capture screenshots, with the same arguments as `/clip`
 
 - `/screenshot` - from all tracked channels
 - `/screenshot <channel>` - from a specific channel
+
+**Notifications**
+
+Open a channel in `/list` and switch notifications on: when it goes live, a private message comes with a screenshot and buttons for a clip. The bot has to be started in a private chat first.
 
 **Other**
 

@@ -19,19 +19,25 @@ class ScreenshotCommand(botContext: BotContext<MessageContext>) : TwitchCommand(
         val tempMessageId = replyToMessage(localizedString(Localization.WAIT_CHECK_ONLINE))
 
         try {
-            fetchLiveStreams(channels, named)
-                .chunked(10)
-                .forEach { chunk ->
-                    if (chunk.size > 1)
-                        replyToMessageWithMediaGroup(chunk.map { buildMediaPhoto(it) })
-                    else {
-                        val stream = chunk.first()
-                        replyToMessageWithPhoto(stream.thumbnailUrl, createHtmlCaption(stream))
-                    }
-                }
+            val failed =
+                fetchLiveStreams(channels, named)
+                    .chunked(10)
+                    .filterNot { sendScreenshots(it) }
+                    .flatten()
+
+            if (failed.isNotEmpty())
+                replyToMessage(localizedString(Localization.SCREENSHOT_FAIL).format(channelLinks(failed)))
         } finally {
-            deleteMessageAsync(tempMessageId)
+            tempMessageId?.let { deleteMessageAsync(it) }
         }
+    }
+
+    private fun sendScreenshots(streams: List<StreamInfo>): Boolean {
+        if (streams.size > 1)
+            return replyToMessageWithMediaGroup(streams.map { buildMediaPhoto(it) })
+
+        val stream = streams.first()
+        return replyToMessageWithPhoto(stream.thumbnailUrl, createHtmlCaption(stream))
     }
 
     private fun buildMediaPhoto(stream: StreamInfo): InputMediaPhoto =

@@ -6,6 +6,7 @@ import com.helltar.twitchviewerbot.twitch.TwitchService
 import com.helltar.twitchviewerbot.twitch.TwitchUser
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration.Companion.hours
 
 /**
@@ -49,7 +50,7 @@ class ChannelDirectory(private val twitchService: TwitchService) {
 
         confirmed.forEach { identifyChannel(twitchService, it) }
 
-        val deleted = channelsDao.deleteUnused()
+        val deleted = unusedChannelsLock.withLock { channelsDao.deleteUnused() }
 
         log.info {
             "channels refreshed: ${known.size} known, ${renamed.size} renamed, " +

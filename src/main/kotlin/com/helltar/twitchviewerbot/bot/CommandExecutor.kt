@@ -31,7 +31,10 @@ object CommandExecutor {
         log.info { "$commandName: ${chat.id} $userId ${user.userName} ${user.firstName} ${chat.title}: ${botCommand.ctx.message().text}" }
 
         val started =
-            tryLaunch(RequestKey.forUser(requestKey ?: commandName, userId)) {
+            tryLaunch(
+                RequestKey.forUser(requestKey ?: commandName, userId),
+                onFailure = { botCommand.replyToMessageAsync(Localization.localizedString(Localization.SOMETHING_WENT_WRONG, user.languageCode)) }
+            ) {
                 usersDao.upsert(user, privateChat = chat.isUserChat)
                 botCommand.run()
             }
@@ -40,7 +43,8 @@ object CommandExecutor {
             botCommand.replyToMessageAsync(Localization.localizedString(Localization.MANY_REQUEST, user.languageCode))
     }
 
-    fun tryLaunch(key: String, task: suspend () -> Unit): Boolean {
+    /** Runs [task] unless one with the same [key] is running, false then. [onFailure] is for telling the user. */
+    fun tryLaunch(key: String, onFailure: () -> Unit = {}, task: suspend () -> Unit): Boolean {
         var started = false
 
         // atomic check-and-insert: only one active job per key at a time
@@ -56,6 +60,7 @@ object CommandExecutor {
                         throw e
                     } catch (e: Exception) {
                         log.error(e) { "job failed --> $key" }
+                        onFailure()
                     } finally {
                         requestsMap.remove(key, coroutineContext.job)
                         log.debug { "remove --> $key (${requestsMap.size})" }

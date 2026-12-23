@@ -98,6 +98,9 @@ abstract class TwitchCommand(botContext: BotContext<MessageContext>) :
         return true
     }
 
+    protected fun channelLinks(streams: List<StreamInfo>): String =
+        streams.joinToString { it.login.toTwitchHtmlLink(it.username) }
+
     protected fun createHtmlCaption(stream: StreamInfo): String =
         stream.htmlCaption(languageCode)
 }

@@ -3,10 +3,17 @@ package com.helltar.twitchviewerbot.channels
 import com.helltar.twitchviewerbot.database.dao.channelsDao
 import com.helltar.twitchviewerbot.twitch.TwitchService
 import com.helltar.twitchviewerbot.twitch.TwitchUser
+import kotlinx.coroutines.sync.Mutex
 
 // a holder moving to its own new login may find that one held too; twitch keeps a released name for
 // months, so more than a step or two cannot really happen
 private const val MAX_HOLDER_MOVES = 3
+
+/**
+ * Held from finding a channel's id to putting the channel in a list, and while unused channels are deleted:
+ * between the two steps a channel is in nobody's list and would be deleted from under its new user.
+ */
+internal val unusedChannelsLock = Mutex()
 
 /**
  * Records that [account] holds its login now and returns its channel id, see `ChannelsDao.identify`. A

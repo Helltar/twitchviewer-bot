@@ -4,15 +4,19 @@ import com.annimon.tgbotsmodule.commands.context.MessageContext
 import com.helltar.twitchviewerbot.Localization
 import com.helltar.twitchviewerbot.bot.BotContext
 import com.helltar.twitchviewerbot.channels.identifyChannel
+import com.helltar.twitchviewerbot.channels.unusedChannelsLock
 import com.helltar.twitchviewerbot.commands.TwitchCommand
 import com.helltar.twitchviewerbot.coroutines.runCatchingPreservingCancellation
 import com.helltar.twitchviewerbot.database.dao.channelsDao
 import com.helltar.twitchviewerbot.database.dao.userChannelsDao
+import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.coroutines.sync.withLock
 
 class AddCommand(botContext: BotContext<MessageContext>) : TwitchCommand(botContext) {
 
     private companion object {
         const val MAX_SAVED_CHANNELS_PER_USER = 32
+        val log = KotlinLogging.logger {}
     }
 
     override suspend fun run() {
@@ -36,13 +40,14 @@ class AddCommand(botContext: BotContext<MessageContext>) : TwitchCommand(botCont
 
         val login = name.lowercase()
 
-        val channelId =
-            channelId(login) ?: run {
-                replyToMessage(localizedString(Localization.CHANNEL_NOT_FOUND).format(login))
-                return
-            }
+        val added =
+            unusedChannelsLock.withLock { channelId(login)?.let { userChannelsDao.add(userId, it) } }
+                ?: run {
+                    replyToMessage(localizedString(Localization.CHANNEL_NOT_FOUND).format(login))
+                    return
+                }
 
-        if (userChannelsDao.add(userId, channelId))
+        if (added)
             replyToMessage(localizedString(Localization.CHANNEL_ADDED_TO_LIST).format(login, dependencies.settings.username))
         else
             replyToMessage(localizedString(Localization.CHANNEL_ALREADY_EXISTS_IN_LIST).format(login))
@@ -55,5 +60,8 @@ class AddCommand(botContext: BotContext<MessageContext>) : TwitchCommand(botCont
             val account = twitchService.fetchUsersByLogins(listOf(login)).firstOrNull() ?: return null
             identifyChannel(twitchService, account)
         }
-            .getOrElse { channelsDao.idFor(login) }
+            .getOrElse {
+                log.warn(it) { "could not identify $login, adding it unconfirmed" }
+                channelsDao.idFor(login)
+            }
 }

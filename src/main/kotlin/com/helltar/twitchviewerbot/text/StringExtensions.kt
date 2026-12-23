@@ -3,7 +3,7 @@ package com.helltar.twitchviewerbot.text
 import java.util.UUID
 
 fun String.toTwitchHtmlLink(username: String) =
-    """<b><a href="https://www.twitch.tv/$this">$username</a></b>"""
+    """<b><a href="https://www.twitch.tv/$this">${username.escapeHtml()}</a></b>"""
 
 fun String.escapeHtml() =
     this
