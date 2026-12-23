@@ -5,3 +5,4 @@
 !build.gradle.kts
 !gradle.properties
 !settings.gradle.kts
+!requirements.txt

@@ -15,9 +15,12 @@ FROM eclipse-temurin:25-jre-alpine
 
 WORKDIR /app
 
+# streamlink is pinned there so that dependabot can move it: a new twitch breaks an old one sooner or later
+COPY requirements.txt /tmp/requirements.txt
+
 RUN apk add --no-cache ffmpeg python3 && \
     apk add --no-cache --virtual .pip py3-pip && \
-    pip3 install --no-cache-dir --break-system-packages --root-user-action=ignore streamlink && \
+    pip3 install --no-cache-dir --break-system-packages --root-user-action=ignore -r /tmp/requirements.txt && \
     apk del .pip
 
 RUN adduser -u 1000 -D -s /bin/sh twitchbot
