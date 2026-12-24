@@ -5,7 +5,6 @@ import com.annimon.tgbotsmodule.BotModuleOptions
 import com.annimon.tgbotsmodule.beans.Config
 import com.helltar.heartbeat.Heartbeat
 import com.helltar.twitchviewerbot.notifications.LiveNotifier
-import org.telegram.telegrambots.longpolling.util.DefaultGetUpdatesGenerator
 
 class TwitchViewerBot(
     private val botToken: String,
@@ -19,7 +18,7 @@ class TwitchViewerBot(
         // on an empty batch, so a bot nobody writes to would look dead within minutes.
         val options =
             BotModuleOptions.create(botToken)
-                .getUpdatesGenerator(heartbeat.beatOn(DefaultGetUpdatesGenerator()))
+                .getUpdatesGenerator(heartbeat.beatOn(::TolerantGetUpdates))
                 .build()
 
         val handler = TwitchViewerBotHandler(options, dependencies)
