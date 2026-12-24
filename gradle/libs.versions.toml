@@ -8,7 +8,7 @@ postgresql = "42.7.15"
 hikaricp = "7.1.0"
 shadow = "9.6.1"
 testcontainers = "2.0.5"
-tgbots-module = "9.5.0"
+tgbots-module = "10.4.0"
 heartbeat = "0.1.0"
 twitch4j = "1.27.0"
 

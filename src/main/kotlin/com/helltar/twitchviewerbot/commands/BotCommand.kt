@@ -6,7 +6,6 @@ import com.helltar.twitchviewerbot.Localization
 import com.helltar.twitchviewerbot.media.VideoInfo
 import org.telegram.telegrambots.meta.api.methods.ParseMode
 import org.telegram.telegrambots.meta.api.objects.InputFile
-import org.telegram.telegrambots.meta.api.objects.ReplyParameters
 import org.telegram.telegrambots.meta.api.objects.media.InputMediaPhoto
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup
 import java.io.File
@@ -41,12 +40,9 @@ abstract class BotCommand(
             .callAsync(ctx.sender)
     }
 
-    // not ctx.replyToMessageWithMediaGroup(): telegrambots before 10 sends its allow_sending_without_reply as
-    // allow_paid_broadcast too, and telegram refuses the album with FLOODSKIP_NOT_ALLOWED
     /** True when the album was sent, as with the other media below. */
     protected fun replyToMessageWithMediaGroup(media: List<InputMediaPhoto>): Boolean =
-        !ctx.replyWithMediaGroup()
-            .setReplyParameters(ReplyParameters.builder().messageId(ctx.messageId()).allowSendingWithoutReply(true).build())
+        !ctx.replyToMessageWithMediaGroup()
             .setMedias(media)
             .call(ctx.sender)
             .isNullOrEmpty()

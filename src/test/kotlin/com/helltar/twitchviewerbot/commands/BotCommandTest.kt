@@ -89,8 +89,8 @@ class BotCommandTest {
         val sender = RecordingSender()
         TestCommand(sender).album()
 
-        assertContains(sender.body, "\"allow_sending_without_reply\":true")
-        assertContains(sender.body, "\"message_id\":7")
+        assertContains(sender.body, "name=\"reply_to_message_id\"\r\n\r\n7\r\n")
+        assertContains(sender.body, "name=\"allow_sending_without_reply\"\r\n\r\ntrue\r\n")
         assertFalse("allow_paid_broadcast" in sender.body, sender.body)
     }
 }
