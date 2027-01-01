@@ -30,7 +30,9 @@ fun main() {
 
     ChannelDirectory(twitchService).start()
 
-    val heartbeat = Heartbeat().start()
+    // an error out of the polling, rather than an exception, ends it for good while the process stays up, and docker
+    // does not restart a container for being unhealthy
+    val heartbeat = Heartbeat(onStall = { exitProcess(1) }).start()
 
     try {
         TwitchViewerBot(telegram.token, dependencies, heartbeat).start()
