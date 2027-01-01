@@ -28,3 +28,8 @@ jobs:
           java-version: '25'
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - run: ./gradlew build
+      # the base images and streamlink are bumped by dependabot too, and nothing above touches them
+      - name: build the image and run what it records with
+        run: |
+          docker build -t twitchbot:ci .
+          docker run --rm --entrypoint sh twitchbot:ci -c 'streamlink --version && ffmpeg -version && ffprobe -version'
