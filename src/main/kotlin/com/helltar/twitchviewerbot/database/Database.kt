@@ -15,8 +15,11 @@ object Database {
     private const val MAX_POOL_SIZE = 4
 
     private lateinit var database: ExposedDatabase
+    private var pool: HikariDataSource? = null
 
     fun init(config: DatabaseConfig) {
+        pool?.close() // the tests start over many times
+
         val dataSource =
             HikariDataSource(
                 HikariConfig().apply {
@@ -28,6 +31,7 @@ object Database {
                 }
             )
 
+        pool = dataSource
         database = ExposedDatabase.connect(dataSource)
 
         transaction(database) {

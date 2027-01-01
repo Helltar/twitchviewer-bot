@@ -5,6 +5,7 @@ import com.helltar.twitchviewerbot.database.tables.SchemaVersionTable
 import com.helltar.twitchviewerbot.database.tables.UserChannelsTable
 import com.helltar.twitchviewerbot.database.tables.UsersTable
 import io.github.oshai.kotlinlogging.KotlinLogging
+import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.migration.jdbc.MigrationUtils
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
@@ -32,16 +33,19 @@ internal object Migrations {
         )
 
     fun apply(transaction: JdbcTransaction) = with(transaction) {
-        if (!SchemaVersionTable.exists()) {
-            SchemaUtils.create(SchemaVersionTable)
+        create(SchemaVersionTable)
 
-            // the database from before versioning had `users` already; it starts at the first step
+        // no version yet: a new database, one from before versioning, or one left halfway by a build up to
+        // 1.3.4, which committed the tables before the version
+        if (SchemaVersionTable.selectAll().empty()) {
             val version =
-                if (UsersTable.exists())
-                    0
-                else {
-                    SchemaUtils.create(*tables)
-                    steps.size
+                when {
+                    ChannelsTable.exists() -> 1 // left halfway: those builds had one step, and made the tables as after it
+                    UsersTable.exists() -> 0 // from before versioning
+                    else -> {
+                        create(*tables)
+                        steps.size
+                    }
                 }
 
             setVersion(version)
@@ -130,6 +134,12 @@ internal object Migrations {
 
             "DROP TABLE userchannels"
         )
+    }
+
+    // not SchemaUtils.create: it commits, and a start interrupted after that would leave the migration halfway
+    private fun JdbcTransaction.create(vararg tables: Table) {
+        SchemaUtils.createStatements(*tables).forEach { exec(it) }
+        currentDialectMetadata.resetCaches()
     }
 
     private fun JdbcTransaction.execAll(vararg statements: String) =

@@ -43,4 +43,7 @@ kotlin {
 
 tasks.test {
     useJUnitPlatform()
+
+    // a runner in utc would pass a migration that forgot to convert the old timestamps
+    systemProperty("user.timezone", "Europe/Kyiv")
 }

@@ -77,6 +77,22 @@ class MigrationsTest {
         assertEquals(listOf(1), config.version())
     }
 
+    // what a start killed between creating the tables and writing the version left behind
+    @Test
+    fun `a start interrupted before the version was written is completed by the next`() {
+        val new = TestPostgres.createDatabase("interrupted_new").also { Database.init(it) }
+        new.execute("DELETE FROM schema_version")
+        Database.init(new)
+
+        val legacy = legacyDatabase("interrupted_legacy")
+        legacy.execute("CREATE TABLE schema_version (version INT PRIMARY KEY)")
+        Database.init(legacy)
+
+        assertEquals(listOf(1), new.version())
+        assertEquals(listOf(1), legacy.version())
+        assertEquals(listOf(1L to "emiru", 2L to "emiru"), legacy.lists())
+    }
+
     @Test
     fun `a migrated database has the schema of a new one`() {
         val migrated = legacyDatabase("migrated").also { Database.init(it) }
