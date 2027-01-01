@@ -31,8 +31,8 @@ docker compose up -d
 
 > **Note:**
 > `compose.yaml` includes a PostgreSQL container, so no external database is required.
-> To use your own PostgreSQL instance instead, remove the `postgres` service from
-> `compose.yaml` and point the `POSTGRESQL_*` / `DATABASE_*` values in `.env` to it.
+> To use your own PostgreSQL instance instead, remove the `postgres` service and the bot's
+> `depends_on` from `compose.yaml` and point the `POSTGRESQL_*` / `DATABASE_*` values in `.env` to it.
 
 ### Build from source
 
@@ -66,7 +66,7 @@ Clips record three at a time, for all users together. The rest wait in a queue, 
 
 **Notifications**
 
-Open a channel in `/list` and switch notifications on: when it goes live, a private message comes with a screenshot and buttons for a clip. The bot has to be started in a private chat first.
+Open a channel in `/list` and switch notifications on: when it goes live, a private message comes with a screenshot, or a link while Twitch has none yet, and buttons for a clip. The bot has to be started in a private chat first.
 
 **Other**
 
@@ -76,4 +76,4 @@ Open a channel in `/list` and switch notifications on: when it goes live, a priv
 
 ## Notes
 
-- The bot requires `ffmpeg` and `streamlink` (already included in the provided Docker image).
+- The bot requires `ffmpeg` (with `ffprobe`) and `streamlink` (already included in the provided Docker image).

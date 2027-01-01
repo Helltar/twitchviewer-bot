@@ -11,7 +11,7 @@ data class SeenStream(val streamId: String, val lastSeenLiveAt: Instant)
  * Decides which live streams are worth a notification. A stream is new when its id differs from the one last
  * seen on the channel, but it is announced only when it also
  * - started within [maxAge], so a bot that was down for a while does not announce streams long under way,
- *   and turning notifications on for a channel already live does not either;
+ *   and neither does turning notifications on for a channel live for longer than that;
  * - follows a break longer than [reconnectGrace]: a streamer whose connection drops comes back with a new
  *   stream id, and that is still the same broadcast to the viewer.
  */

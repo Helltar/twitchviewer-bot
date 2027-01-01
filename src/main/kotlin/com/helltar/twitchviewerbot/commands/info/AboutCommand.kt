@@ -10,7 +10,6 @@ class AboutCommand(ctx: MessageContext) : BotCommand(ctx) {
             """
             <a href="https://github.com/Helltar/twitchviewer-bot">TwitchViewer Bot</a>
             Contact: https://helltar.com
-            Source Code:
         """.trimIndent(), true
         )
     }
