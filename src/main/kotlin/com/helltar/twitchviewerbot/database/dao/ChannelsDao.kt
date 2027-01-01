@@ -145,12 +145,13 @@ class ChannelsDao {
             .singleOrNull()
             ?.let { Row(it[ChannelsTable.id].value, it[ChannelsTable.login], it[ChannelsTable.twitchId]) }
 
-    // the users of [from] get [into] instead, notifications on when they had them on for either
+    // the users of [from] get [into] instead, notifications on when they had them on for either. the rows are
+    // locked, or a switch pressed between the copy and the deletion would be lost
     private fun JdbcTransaction.merge(from: Int, into: Int) {
         exec(
             """
             INSERT INTO user_channels (user_id, channel_id, notify, created_at)
-            SELECT user_id, $into, notify, created_at FROM user_channels WHERE channel_id = $from
+            SELECT user_id, $into, notify, created_at FROM user_channels WHERE channel_id = $from FOR UPDATE
             ON CONFLICT (user_id, channel_id) DO UPDATE SET
                 notify = user_channels.notify OR excluded.notify,
                 created_at = LEAST(user_channels.created_at, excluded.created_at)

@@ -10,6 +10,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 
 class ChannelsDaoTest {
@@ -89,6 +90,18 @@ class ChannelsDaoTest {
 
         assertEquals(setOf("emiru_old"), userChannelsDao.notifying(ANN))
         assertEquals(setOf(KnownChannel("100", "emiru_old"), KnownChannel("200", "emiru")), channelsDao.confirmed().toSet())
+    }
+
+    @Test
+    fun `an account twitch still has under the login is not deleted for another`() = runBlocking {
+        val holder = channelsDao.identify("emiru", "100")
+        follow(ANN, holder)
+
+        assertFailsWith<IllegalStateException> {
+            identifyChannel(TwitchUser("200", "emiru"), accountsByIds = { listOf(TwitchUser("100", "emiru")) })
+        }
+
+        assertEquals(listOf("emiru"), userChannelsDao.list(ANN))
     }
 
     @Test
