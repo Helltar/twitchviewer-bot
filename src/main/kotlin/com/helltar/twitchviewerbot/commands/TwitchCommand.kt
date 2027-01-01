@@ -9,6 +9,7 @@ import com.helltar.twitchviewerbot.database.dao.userChannelsDao
 import com.helltar.twitchviewerbot.text.escapeHtml
 import com.helltar.twitchviewerbot.text.toTwitchHtmlLink
 import com.helltar.twitchviewerbot.twitch.StreamInfo
+import com.helltar.twitchviewerbot.twitch.TwitchLogin
 
 abstract class TwitchCommand(botContext: BotContext<MessageContext>) :
     BotCommand(botContext.ctx, botContext.actor.id, botContext.actor.languageCode) {
@@ -85,12 +86,12 @@ abstract class TwitchCommand(botContext: BotContext<MessageContext>) :
     }
 
     protected fun checkChannelNameAndReplyIfInvalid(name: String): Boolean {
-        if (name.length !in 2..25) {
+        if (name.length !in TwitchLogin.LENGTH) {
             replyToMessage(localizedString(Localization.INVALID_CHANNEL_NAME_LENGTH))
             return false
         }
 
-        if (!name.matches("^[a-zA-Z0-9_]*$".toRegex())) {
+        if (!TwitchLogin.hasValidCharacters(name)) {
             replyToMessage(localizedString(Localization.INVALID_CHANNEL_NAME))
             return false
         }

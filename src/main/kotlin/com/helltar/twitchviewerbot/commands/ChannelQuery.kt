@@ -1,5 +1,7 @@
 package com.helltar.twitchviewerbot.commands
 
+import com.helltar.twitchviewerbot.twitch.TwitchLogin
+
 /**
  * The channels the arguments of /clip or /screenshot ask for. Each argument is a channel name (`emiru`),
  * a prefix over the user's list (`em.`) or a prefix to leave out (`!em.`).
@@ -26,10 +28,9 @@ class ChannelQuery private constructor(
     companion object {
         const val MAX_ARGUMENTS = 32
 
-        // twitch's own rules for a login; a prefix is any non-empty start of one
-        private val NAME_CHARS = Regex("[a-zA-Z0-9_]+")
-        private val NAME_LENGTH = 2..25
-        private val PREFIX_LENGTH = 1..25
+        // any non-empty start of a login. a leading underscore is let through: lists from before it was
+        // refused may have one
+        private val PREFIX = Regex("[a-zA-Z0-9_]{1,25}")
 
         fun parse(arguments: List<String>): ParseResult {
             if (arguments.size > MAX_ARGUMENTS)
@@ -49,7 +50,7 @@ class ChannelQuery private constructor(
                         argument.endsWith(".") ->
                             prefixes to argument.removeSuffix(".").takeIf(::isPrefix)
 
-                        else -> named to argument.takeIf(::isName)
+                        else -> named to argument.takeIf(TwitchLogin::isValid)
                     }
 
                 if (value != null)
@@ -64,11 +65,8 @@ class ChannelQuery private constructor(
             return ParseResult.Valid(ChannelQuery(named.distinct(), prefixes.distinct(), exclusions.distinct()))
         }
 
-        private fun isName(value: String) =
-            value.length in NAME_LENGTH && value.matches(NAME_CHARS)
-
         private fun isPrefix(value: String) =
-            value.length in PREFIX_LENGTH && value.matches(NAME_CHARS)
+            value.matches(PREFIX)
     }
 
     fun select(userChannels: List<String>): ChannelSelection {
