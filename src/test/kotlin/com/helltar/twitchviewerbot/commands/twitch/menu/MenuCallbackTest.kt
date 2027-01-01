@@ -1,5 +1,8 @@
 package com.helltar.twitchviewerbot.commands.twitch.menu
 
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -27,6 +30,20 @@ class MenuCallbackTest {
     @Test
     fun `data that is not a callback is refused`() =
         listOf("", "zz 42 0 0 - -", "ch", "ch owner 0 0 - -").forEach { assertNull(MenuCallback.parse(it), it) }
+
+    @Test
+    fun `a channel no login can be is refused`() =
+        listOf("\"><b>x</b>", "../emiru", "a".repeat(26)).forEach { assertNull(MenuCallback.parse("ch 42 0 0 $it -"), it) }
+
+    @Test
+    fun `the owner of a menu is read off its buttons`() {
+        fun markup(vararg data: String) =
+            InlineKeyboardMarkup(data.map { InlineKeyboardRow(InlineKeyboardButton.builder().text("x").callbackData(it).build()) })
+
+        assertEquals(42, MenuCallback.ownerOf(markup(MenuCallback(MenuAction.CLOSE, ownerId = 42).serialize())))
+        assertNull(MenuCallback.ownerOf(markup("something else")))
+        assertNull(MenuCallback.ownerOf(null))
+    }
 
     @Test
     fun `missing fields take their defaults`() =

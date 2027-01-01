@@ -48,7 +48,26 @@ class MenuHandler(private val dependencies: BotDependencies) : CommandBundle<For
 
         log.debug { "menu callback: ${ctx.data()}" }
 
-        if (user.id != callback.ownerId) {
+        // the owner in the data is only what the client claims: a forged one would let a user rewrite somebody
+        // else's menu in a group. the keyboard telegram sends along tells whose it is. a message too old comes
+        // without one: in private it can only be the user's own, in a group a new menu is the way on, as it is
+        // for a menu closed in the meantime
+        val message = ctx.message()
+
+        val menuOwner =
+            if (message == null && ctx.callbackQuery().message?.chat?.isUserChat == true)
+                user.id
+            else
+                MenuCallback.ownerOf(message?.replyMarkup)
+
+        if (menuOwner == null) {
+            ctx.answer(localizedString(Localization.USER_CLOSE_LIST, user.languageCode).format(dependencies.settings.username))
+                .callAsync(ctx.sender)
+
+            return
+        }
+
+        if (user.id != callback.ownerId || user.id != menuOwner) {
             ctx.answer(localizedString(Localization.DONT_TOUCH_IS_NOT_YOUR_LIST, user.languageCode).format(user.firstName))
                 .callAsync(ctx.sender)
 
@@ -141,7 +160,10 @@ class MenuHandler(private val dependencies: BotDependencies) : CommandBundle<For
         languageCode: String?
     ) {
         val channel = callback.channel ?: return
-        showChannel(ctx, callback, channel, channel in userChannelsDao.notifying(callback.ownerId), menu, languageCode)
+
+        // the button knows what was live when its menu was made, which may be yesterday
+        val current = callback.copy(live = menu.isLive(channel) ?: callback.live)
+        showChannel(ctx, current, channel, channel in userChannelsDao.notifying(callback.ownerId), menu, languageCode)
     }
 
     private fun showChannel(

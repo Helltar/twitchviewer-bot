@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 val CLIP_DURATION_PRESETS = listOf(15, 30, 45, 60, 120)
 
-private class CachedLiveLogins(val logins: Set<String>, val expiresAt: Long)
+private class CachedLiveLogins(val asked: Set<String>, val logins: Set<String>, val expiresAt: Long)
 
 /** What one step of the menu shows: the message text and the keyboard under it. */
 class MenuScreen(val text: String, val markup: InlineKeyboardMarkup)
@@ -56,6 +56,10 @@ class ChannelMenu(
 
         return MenuScreen(title, mainMarkup(channels, notifying, liveLogins.orEmpty(), page))
     }
+
+    /** Null when Twitch could not be asked. */
+    suspend fun isLive(channel: String): Boolean? =
+        fetchLiveLogins(userChannelsDao.list(ownerId))?.contains(channel.lowercase())
 
     private fun mainMarkup(channels: List<String>, notifying: Set<String>, liveLogins: Set<String>, page: Int): InlineKeyboardMarkup {
         val keyboard = InlineKeyboardMarkup.builder()
@@ -186,9 +190,11 @@ class ChannelMenu(
     // null when twitch could not be asked, so the caller can tell "nobody is live" from "unknown"
     private fun fetchLiveLogins(channels: List<String>): Set<String>? {
         val now = System.currentTimeMillis()
+        val asked = channels.mapTo(HashSet()) { it.lowercase() }
 
+        // the list may have changed since: a channel added was never asked about, a deleted one no longer counts
         liveCache[ownerId]?.let { cached ->
-            if (now < cached.expiresAt) return cached.logins
+            if (now < cached.expiresAt && cached.asked.containsAll(asked)) return cached.logins intersect asked
         }
 
         val streams =
@@ -196,7 +202,8 @@ class ChannelMenu(
                 .getOrElse { return null }
 
         val logins = streams.mapTo(mutableSetOf()) { it.login.lowercase() }
-        liveCache[ownerId] = CachedLiveLogins(logins, now + LIVE_CACHE_TTL_MS)
+        liveCache.values.removeIf { it.expiresAt < now }
+        liveCache[ownerId] = CachedLiveLogins(asked, logins, now + LIVE_CACHE_TTL_MS)
 
         return logins
     }
