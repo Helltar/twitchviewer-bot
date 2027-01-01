@@ -9,6 +9,8 @@ import com.helltar.twitchviewerbot.twitch.Thumbnails
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.telegram.telegrambots.meta.api.methods.ParseMode
 import org.telegram.telegrambots.meta.api.objects.media.InputMediaPhoto
 
@@ -16,6 +18,9 @@ class ScreenshotCommand(botContext: BotContext<MessageContext>) : TwitchCommand(
 
     private companion object {
         const val MAX_ALBUM_SIZE = 10
+
+        // an album is in memory from its first picture to the end of the upload, and the recordings need that too
+        val albums = Semaphore(3)
     }
 
     private class Screenshot(val stream: StreamInfo, val image: ByteArray)
@@ -32,7 +37,7 @@ class ScreenshotCommand(botContext: BotContext<MessageContext>) : TwitchCommand(
             val failed =
                 fetchLiveStreams(channels, named)
                     .chunked(MAX_ALBUM_SIZE)
-                    .flatMap { sendScreenshots(it) }
+                    .flatMap { albums.withPermit { sendScreenshots(it) } }
 
             if (failed.isNotEmpty())
                 replyToMessage(localizedString(Localization.SCREENSHOT_FAIL).format(channelLinks(failed)))

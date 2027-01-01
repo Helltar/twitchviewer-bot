@@ -1,6 +1,7 @@
 package com.helltar.twitchviewerbot.media
 
 import io.github.oshai.kotlinlogging.KotlinLogging
+import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.jvm.optionals.getOrNull
 import kotlin.math.roundToInt
@@ -39,7 +40,7 @@ object ClipProcesses {
         return command.startProcessOrThrow("failed to start ffmpeg")
     }
 
-    fun startStreamlinkProcess(channelName: String, outFilename: String, durationSec: Long, quality: String): Process {
+    fun startStreamlinkProcess(channelName: String, outFilename: String, durationSec: Long, quality: String, log: File): Process {
         val command =
             listOf(
                 "streamlink",
@@ -49,7 +50,7 @@ object ClipProcesses {
                 "-o", outFilename
             )
 
-        return command.startProcessOrThrow("failed to start streamlink")
+        return command.startProcessOrThrow("failed to start streamlink", ProcessBuilder.Redirect.to(log))
     }
 
     fun probeVideoInfo(inputFilename: String, timeout: Duration = 5.seconds): VideoInfo? {
@@ -80,8 +81,9 @@ object ClipProcesses {
                 return null
             }
         } catch (e: InterruptedException) {
-            Thread.currentThread().interrupt()
+            // in this order: with the interrupt set again the kill would not wait for the process to end
             process.kill()
+            Thread.currentThread().interrupt()
             throw e
         }
 
@@ -136,12 +138,12 @@ object ClipProcesses {
     private fun Process.commandName(): String =
         info().command().getOrNull()?.substringAfterLast('/') ?: "process"
 
-    private fun List<String>.startProcessOrThrow(errorMessage: String): Process =
+    private fun List<String>.startProcessOrThrow(errorMessage: String, output: ProcessBuilder.Redirect = ProcessBuilder.Redirect.DISCARD): Process =
         try {
-            // nobody reads stdout/stderr, discard them so the pipe buffer can't fill up and block the process
+            // never a pipe: nobody reads stdout/stderr while the process runs, and a full one would block it
             ProcessBuilder(this)
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .redirectErrorStream(true)
+                .redirectOutput(output)
                 .start()
         } catch (e: Exception) {
             log.error(e) { "failed to start process: ${joinToString(" ")}" }

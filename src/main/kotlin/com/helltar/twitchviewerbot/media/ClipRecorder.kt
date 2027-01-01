@@ -40,6 +40,8 @@ class ClipRecorder(private val format: ClipFormat) {
         // covering stream resolution, playlist fetching and initial buffering
         private const val STREAMLINK_TIMEOUT_HEADROOM_SEC = 30L
 
+        private const val MAX_LOGGED_OUTPUT = 1000
+
         private val log = KotlinLogging.logger {}
 
         /** How long a cut of a clip of [sizeBytes] and [durationSec] can be to fit the upload limit. */
@@ -52,26 +54,38 @@ class ClipRecorder(private val format: ClipFormat) {
         val tempName = channel.plusUUID()
         val source = tempFile("streamlink", tempName, "ts")
         val out = tempFile("out", tempName, format.fileExtension)
+        val streamlinkLog = tempFile("streamlink", tempName, "log")
 
         try {
-            return use(recordTo(source, out, channel, durationSec))
+            return use(recordTo(source, out, streamlinkLog, channel, durationSec))
         } finally {
+            streamlinkLog.delete()
             out.delete()
             source.delete()
         }
     }
 
-    private suspend fun recordTo(source: File, out: File, channel: String, durationSec: Long): Recording {
+    private suspend fun recordTo(source: File, out: File, streamlinkLog: File, channel: String, durationSec: Long): Recording {
         // how streamlink ended does not matter: what it wrote before failing or being killed is still a clip
-        startStreamlinkProcess(channel, source.path, durationSec, format.streamlinkQuality)
-            .succeedsWithin(durationSec + STREAMLINK_TIMEOUT_HEADROOM_SEC)
+        val streamlink = startStreamlinkProcess(channel, source.path, durationSec, format.streamlinkQuality, streamlinkLog)
+        streamlink.succeedsWithin(durationSec + STREAMLINK_TIMEOUT_HEADROOM_SEC)
+
+        // a change at twitch breaks streamlink now and then, and only its own words tell that
+        fun failed(): Recording {
+            log.warn {
+                val said = streamlinkLog.takeIf { it.exists() }?.readText()?.trim()?.takeLast(MAX_LOGGED_OUTPUT)
+                "no clip of $channel from ${source.length()} bytes recorded, streamlink exited with ${streamlink.exitValue()}: $said"
+            }
+
+            return Recording.Failed
+        }
 
         if (!cut(source, out, durationSec, timeoutSec = durationSec))
-            return Recording.Failed
+            return failed()
 
         val trimmedToSec =
             if (out.length() > MAX_UPLOAD_SIZE_BYTES)
-                trimToUploadLimit(source, out, durationSec) ?: return Recording.Failed
+                trimToUploadLimit(source, out, durationSec) ?: return failed()
             else
                 null
 
@@ -80,7 +94,7 @@ class ClipRecorder(private val format: ClipFormat) {
             return Recording.TooLarge
         }
 
-        return Recording.Clip(out, if (format == ClipFormat.VIDEO) probe(out) else null, trimmedToSec)
+        return Recording.Clip(out, probe(out), trimmedToSec)
     }
 
     // null when the shorter cut could not be made

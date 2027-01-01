@@ -1,6 +1,7 @@
 package com.helltar.twitchviewerbot.media
 
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -24,6 +25,9 @@ class ClipSlots internal constructor(private val total: Semaphore) {
 
         private val sharedTotal = Semaphore(MAX_CONCURRENT_TOTAL)
 
+        // requests of one user finding out what to record at the same time
+        private const val MAX_LOOKUPS = 3
+
         // one entry per user who has recorded a clip; an idle one holds a semaphore and an empty set
         private val users = ConcurrentHashMap<Long, ClipSlots>()
 
@@ -33,8 +37,16 @@ class ClipSlots internal constructor(private val total: Semaphore) {
 
     // fair, as is the shared one: clips get the freed slots in the order they started waiting, across requests
     private val permits = Semaphore(MAX_CONCURRENT)
+    private val lookups = Semaphore(MAX_LOOKUPS)
     private val lock = Any()
     private val claimed = HashSet<String>() // guarded by lock
+
+    /**
+     * Runs [block], a request's way from its arguments to its claim, which blocks a thread on twitch. Clip
+     * requests are not limited in number, so without this a burst of them would take every thread there is.
+     */
+    suspend fun <T> lookup(block: suspend () -> T): T =
+        lookups.withPermit { block() }
 
     /**
      * Claims the [keys] that are not claimed already and returns a ticket for each of them: an empty map

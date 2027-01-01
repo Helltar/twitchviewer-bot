@@ -41,33 +41,37 @@ class ClipCommand(
 
     suspend fun fetchAndSendClips(channels: List<String>, named: Set<String> = emptySet()) {
         val durationSec = usersDao.clipDuration(userId).toLong()
-        val streams = fetchLiveStreams(channels, named)
+        val clips = ClipSlots.forUser(userId).lookup { claimLive(channels, named) }
 
-        if (streams.isEmpty())
+        if (clips.isEmpty())
             return
-
-        val slots = ClipSlots.forUser(userId)
-
-        val tickets =
-            slots.claim(streams.map { slotKey(it) })
-                ?: run {
-                    replyToMessage(localizedString(Localization.CLIP_QUEUE_FULL).format(ClipSlots.MAX_PENDING))
-                    return
-                }
-
-        val clips = streams.mapNotNull { stream -> tickets[slotKey(stream)]?.let { stream to it } }
-
-        if (clips.isEmpty()) {
-            replyToMessage(localizedString(Localization.CLIP_ALREADY_QUEUED).format(channelLinks(streams)))
-            return
-        }
 
         try {
             recordClips(clips, durationSec)
         } finally {
             // a clip cancelled before its coroutine ever ran never reached its own close
-            tickets.values.forEach { it.close() }
+            clips.forEach { (_, ticket) -> ticket.close() }
         }
+    }
+
+    // the streams to record, each with its place in the queue. empty when there are none, and the user knows why
+    private fun claimLive(channels: List<String>, named: Set<String>): List<Pair<StreamInfo, ClipSlots.Ticket>> {
+        val streams = fetchLiveStreams(channels, named)
+
+        if (streams.isEmpty())
+            return emptyList()
+
+        val tickets =
+            ClipSlots.forUser(userId).claim(streams.map { slotKey(it) })
+                ?: run {
+                    replyToMessage(localizedString(Localization.CLIP_QUEUE_FULL).format(ClipSlots.MAX_PENDING))
+                    return emptyList()
+                }
+
+        if (tickets.isEmpty())
+            replyToMessage(localizedString(Localization.CLIP_ALREADY_QUEUED).format(channelLinks(streams)))
+
+        return streams.mapNotNull { stream -> tickets[slotKey(stream)]?.let { stream to it } }
     }
 
     suspend fun clip(channel: String) =
@@ -194,7 +198,7 @@ class ClipCommand(
                         Recording.Failed -> false
 
                         Recording.TooLarge -> {
-                            replyToMessage(localizedString(Localization.CLIP_TOO_LARGE))
+                            replyToMessage(localizedString(Localization.CLIP_TOO_LARGE).format(channelLinks(listOf(stream))))
                             true // answered
                         }
                     }
@@ -225,7 +229,10 @@ class ClipCommand(
         return when (format) {
             ClipFormat.VIDEO -> replyToMessageWithVideo(clip.file, displayName, caption, clip.videoInfo)
             ClipFormat.AUDIO ->
-                replyToMessageWithAudio(clip.file, displayName, stream.login, caption, (clip.trimmedToSec ?: durationSec).toInt())
+                replyToMessageWithAudio(
+                    clip.file, displayName, stream.login, caption,
+                    durationSec = clip.videoInfo?.durationSec ?: (clip.trimmedToSec ?: durationSec).toInt()
+                )
         }
     }
 
