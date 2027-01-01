@@ -39,6 +39,34 @@ class CommandExecutorTest {
     }
 
     @Test
+    fun `a task canceled before it ran gives its key back`() {
+        val release = CountDownLatch(1)
+        val ran = AtomicBoolean()
+
+        // every thread the dispatcher has, by its default, is taken before the task comes
+        val threads = maxOf(64, Runtime.getRuntime().availableProcessors())
+        val blocked = CountDownLatch(threads)
+        repeat(threads) { CommandExecutor.tryLaunch("blocker$it@1") { blocked.countDown(); release.await() } }
+
+        try {
+            assertTrue(blocked.reached())
+            assertTrue(CommandExecutor.tryLaunch("waiting@77") { ran.set(true) })
+            assertTrue(CommandExecutor.cancelJobs(userId = 77))
+        } finally {
+            release.countDown()
+        }
+
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+
+        while (CommandExecutor.holds("waiting@77") && System.nanoTime() < deadline)
+            Thread.sleep(10)
+
+        assertFalse(CommandExecutor.holds("waiting@77"))
+        assertFalse(ran.get())
+        assertFalse(CommandExecutor.cancelJobs(userId = 77))
+    }
+
+    @Test
     fun `one task per key at a time`() {
         val running = CountDownLatch(1)
         val release = CountDownLatch(1)
