@@ -1,6 +1,7 @@
 package com.helltar.twitchviewerbot
 
-import com.annimon.tgbotsmodule.services.ResourceBundleLocalizationService
+import java.util.Locale
+import java.util.ResourceBundle
 
 object Localization {
 
@@ -60,8 +61,10 @@ object Localization {
     const val TITLE_NOBODY_LIVE = "title_nobody_live"
     const val TITLE_SETTINGS = "title_settings"
 
-    private val localization = ResourceBundleLocalizationService("language")
+    // the library's own service keeps the bundles in a plain HashMap, and commands read them from many threads.
+    // without the no-fallback control a language with no bundle gets that of the machine's locale, not english
+    private val noFallback = ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES)
 
     fun localizedString(key: String, languageCode: String?): String =
-        localization.getString(key, languageCode ?: "en")
+        ResourceBundle.getBundle("language", Locale.forLanguageTag(languageCode ?: "en"), noFallback).getString(key)
 }
